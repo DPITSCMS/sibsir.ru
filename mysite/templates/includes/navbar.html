@@ -354,12 +354,14 @@
                         <a href="{% url 'main:contacts' %}#wholesale" class="nav-extra-badge d-none d-xxl-inline-flex align-items-center text-decoration-none" title="Оптовые поставки сыров и молочной продукции">
                             <i class="bi bi-truck text-warning me-1"></i> Оптовые поставки по РФ
                         </a>
+                        {% comment %}
                         {% if site_settings.phone %}
                         <a href="tel:{{ site_settings.phone|cut:' '|cut:'('|cut:')'|cut:'-' }}" class="nav-hotline-link" title="Прямой телефон сыроварни">
                             <i class="bi bi-headset text-warning me-1"></i>
                             <strong class="text-nowrap">{{ site_settings.phone }}</strong>
                         </a>
                         {% endif %}
+                        {% endcomment %}
                     </div>
                 </div>
             </div>
