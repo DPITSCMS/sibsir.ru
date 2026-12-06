@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib import messages
 from django.http import HttpResponseForbidden, Http404
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.db.models import Q
 from .forms import (
     UserLoginForm,
@@ -93,8 +94,16 @@ def register_view(request):
 
 
 def logout_view(request):
-    """Выход из аккаунта."""
+    """Выход из аккаунта с безопасной поддержкой ?next= (например, для смены профиля)."""
     logout(request)
+    next_url = request.GET.get("next") or request.POST.get("next")
+    if next_url and url_has_allowed_host_and_scheme(
+        url=next_url,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        messages.info(request, "Вы вышли из текущего профиля. Войдите под нужным аккаунтом.")
+        return redirect(next_url)
     messages.info(request, "Вы вышли из личного кабинета.")
     return redirect("main:index")
 

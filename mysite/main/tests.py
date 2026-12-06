@@ -287,3 +287,95 @@ class ImageUploadPathTest(TestCase):
                 self.assertIn(f"/media/editor_uploads/{y}/{m}/{d}/sibsir-ru_editor_uploads_{date_str}_", loc2)
                 self.assertTrue(loc2.endswith(".gif"))
 
+
+class ErrorPagesAndRedirectsTest(TestCase):
+    def setUp(self):
+        self.client = Client()
+
+    def test_custom_404_page_with_debug_false(self):
+        from django.test import override_settings
+
+        with override_settings(DEBUG=False):
+            res = self.client.get("/non-existent-cheese-page-xyz/", HTTP_HOST="127.0.0.1")
+            self.assertEqual(res.status_code, 404)
+            html = res.content.decode("utf-8")
+            self.assertIn("Такой страницы у нас нет", html)
+            self.assertIn("noindex, nofollow", html)
+            self.assertIn("errorRedirectBox", html)
+            self.assertIn("error404SearchInput", html)
+
+    def test_error_403_anonymous_and_authenticated(self):
+        from django.contrib.auth import get_user_model
+
+        # Гость — предлагаем войти в аккаунт
+        res_anon = self.client.get("/errors/403/", HTTP_HOST="127.0.0.1")
+        self.assertEqual(res_anon.status_code, 403)
+        html_anon = res_anon.content.decode("utf-8")
+        self.assertIn("Войти в аккаунт", html_anon)
+        self.assertIn("noindex, nofollow", html_anon)
+        self.assertIn("errorRedirectBox", html_anon)
+
+        # Авторизованный пользователь — предлагаем сменить профиль
+        User = get_user_model()
+        user = User.objects.create_user(username="regular_client", password="pw")
+        self.client.force_login(user)
+        res_auth = self.client.get("/errors/403/", HTTP_HOST="127.0.0.1")
+        self.assertEqual(res_auth.status_code, 403)
+        html_auth = res_auth.content.decode("utf-8")
+        self.assertIn("Переключиться на другой профиль", html_auth)
+        self.assertIn("regular_client", html_auth)
+
+    def test_server_error_pages_500_502_503(self):
+        for code, expected_phrase in [
+            (500, "Мы уже знаем о сбое и чиним сайт"),
+            (502, "Сайт на минуту перезапускается"),
+            (503, "Проводим короткие технические работы"),
+        ]:
+            res = self.client.get(f"/errors/{code}/", HTTP_HOST="127.0.0.1")
+            self.assertEqual(res.status_code, code)
+            html = res.content.decode("utf-8")
+            self.assertIn(expected_phrase, html)
+            self.assertIn("8 (3812) 43-35-36", html)
+            self.assertIn("sibs@list.ru", html)
+            self.assertIn("errorRedirectBox", html)
+            if code == 503:
+                self.assertEqual(res.headers.get("Retry-After"), "300")
+
+            # Предпросмотр возвращает 200 OK
+            res_preview = self.client.get(f"/errors/{code}/?preview=1", HTTP_HOST="127.0.0.1")
+            self.assertEqual(res_preview.status_code, 200)
+
+    def test_url_redirect_middleware(self):
+        cases = [
+            ("/index.html", "/"),
+            ("/home/", "/"),
+            ("/shop/", "/catalog/"),
+            ("/katalog/?utm_source=test", "/catalog/?utm_source=test"),
+            ("/contact/", "/contacts/"),
+            ("/login/", "/accounts/login/"),
+            ("/profile/", "/accounts/profile/"),
+        ]
+        for source, expected_target in cases:
+            res = self.client.get(source, HTTP_HOST="127.0.0.1")
+            self.assertEqual(res.status_code, 301, f"Expected 301 for {source}")
+            self.assertEqual(res.headers["Location"], expected_target)
+
+    def test_logout_safe_next_redirect(self):
+        from django.contrib.auth import get_user_model
+
+        User = get_user_model()
+        user = User.objects.create_user(username="switch_user", password="pw")
+        self.client.force_login(user)
+
+        # Безопасный локальный next
+        res = self.client.get("/accounts/logout/?next=/accounts/login/", HTTP_HOST="127.0.0.1")
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(res.headers["Location"], "/accounts/login/")
+
+        # Внешний опасный next отклоняется -> редирект на главную
+        self.client.force_login(user)
+        res_evil = self.client.get("/accounts/logout/?next=https://evil.example/phish", HTTP_HOST="127.0.0.1")
+        self.assertEqual(res_evil.status_code, 302)
+        self.assertEqual(res_evil.headers["Location"], "/")
+
+

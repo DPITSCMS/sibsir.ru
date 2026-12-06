@@ -7,6 +7,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 
 from main.views import tinymce_image_upload
+from main import error_views
 from main.seo_views import (
     robots_txt_view,
     sitemap_xml_view,
@@ -38,8 +39,18 @@ urlpatterns = [
     path('shop/', include('shop.urls')),
     path('accounts/', include('accounts.urls')),
     path('news/', include('news.urls')),
+    # Страницы ошибок (прямые маршруты для проверки и веб-сервера)
+    path('errors/403/', error_views.error_403, name='error_403'),
+    path('errors/404/', error_views.error_404, name='error_404'),
+    path('errors/500/', error_views.error_500, name='error_500'),
+    path('errors/502/', error_views.error_502, name='error_502'),
+    path('errors/503/', error_views.error_503, name='error_503'),
     path('', include('main.urls')),
 ]
+
+handler403 = "main.error_views.error_403"
+handler404 = "main.error_views.error_404"
+handler500 = "main.error_views.error_500"
 
 from django.contrib.staticfiles.urls import staticfiles_urlpatterns
 
