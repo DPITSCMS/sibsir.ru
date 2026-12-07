@@ -130,40 +130,70 @@ class SiteSettings(models.Model):
         blank=True,
         verbose_name="Реквизиты (Юр. лицо)"
     )
-    # Расширенные реквизиты для накладных, счетов и чеков
+    # Расширенные реквизиты для накладных, счетов, чеков и договоров поставки
+    seller_full_name = models.CharField(
+        max_length=255,
+        default="Индивидуальный предприниматель Нахшкарян Ашот Лерникович",
+        blank=True,
+        verbose_name="Полное юр. наименование поставщика (для договоров)"
+    )
+    seller_representative = models.CharField(
+        max_length=200,
+        default="Нахшкарян Ашота Лерниковича",
+        blank=True,
+        verbose_name="В лице (род. падеж, для преамбулы договора)"
+    )
+    seller_basis = models.CharField(
+        max_length=255,
+        default="Свидетельства ЦН №75259 от 10.05.2001 г.",
+        blank=True,
+        verbose_name="Действует на основании (свидетельство / устав)"
+    )
+    seller_legal_address = models.CharField(
+        max_length=255,
+        default="644006, г. Омск, ул. Братская, д. 11/1, кв. 12",
+        blank=True,
+        verbose_name="Юридический адрес продавца"
+    )
+    seller_contract_phones = models.CharField(
+        max_length=120,
+        default="43-35-36, 40-94-94",
+        blank=True,
+        verbose_name="Телефоны для реквизитов договора"
+    )
     seller_inn = models.CharField(
         max_length=30,
-        default="550119874521",
+        default="550306494105",
         blank=True,
         verbose_name="ИНН продавца"
     )
     seller_ogrn = models.CharField(
         max_length=30,
-        default="318554300045612",
+        default="304550323600012",
         blank=True,
         verbose_name="ОГРНИП / ОГРН"
     )
     seller_bank = models.CharField(
         max_length=200,
-        default="Омское отделение №8634 ПАО Сбербанк г. Омск",
+        default="Филиал «Центральный» Банка ВТБ (ПАО) г. Москва",
         blank=True,
         verbose_name="Банк продавца"
     )
     seller_bik = models.CharField(
         max_length=20,
-        default="045209673",
+        default="044525411",
         blank=True,
         verbose_name="БИК банка"
     )
     seller_account = models.CharField(
         max_length=30,
-        default="40802810445000012345",
+        default="40802810812184213470",
         blank=True,
         verbose_name="Расчетный счет (р/с)"
     )
     seller_corr_account = models.CharField(
         max_length=30,
-        default="30101810900000000673",
+        default="30101810145250000411",
         blank=True,
         verbose_name="Корреспондентский счет (к/с)"
     )
@@ -175,13 +205,13 @@ class SiteSettings(models.Model):
     )
     seller_director = models.CharField(
         max_length=150,
-        default="Нахшкарян А.Л.",
+        default="А. Л. Нахшкарян",
         blank=True,
-        verbose_name="ФИО руководителя / ИП"
+        verbose_name="ФИО руководителя / ИП (подписант)"
     )
     seller_accountant = models.CharField(
         max_length=150,
-        default="Нахшкарян А.Л.",
+        default="А. Л. Нахшкарян",
         blank=True,
         verbose_name="Главный бухгалтер"
     )

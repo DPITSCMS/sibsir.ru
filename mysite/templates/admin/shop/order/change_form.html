@@ -799,6 +799,12 @@ html[data-theme="dark"] .order-doc-btn.btn-bill {
             <a href="{% url 'shop:order_bill' original.id %}" target="_blank" class="order-doc-btn btn-bill" title="Официальный счет на безналичную оплату">
                 <i class="bi bi-cash-stack"></i><span>Счет на оплату</span>
             </a>
+            <a href="{% url 'shop:order_contract' original.id %}" target="_blank" class="order-doc-btn btn-torg12" title="Оптовый договор поставки и Спецификация №1">
+                <i class="bi bi-file-earmark-ruled"></i><span>Договор поставки</span>
+            </a>
+            <a href="{% url 'shop:order_contract_edit' original.id %}" target="_blank" class="order-doc-btn btn-waybill" title="Редактировать договор поставки, реквизиты и товары спецификации">
+                <i class="bi bi-pencil-square"></i><span>Редактор договора</span>
+            </a>
         </div>
     </div>
 </div>

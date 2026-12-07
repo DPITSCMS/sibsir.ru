@@ -298,7 +298,34 @@ class LegalRegistrationForm(forms.Form):
         })
     )
 
-    # Контакты
+    # Контакты и данные для договора поставки
+    director_representative = forms.CharField(
+        label="В лице кого действует (для договора)",
+        max_length=200,
+        required=False,
+        widget=forms.TextInput(attrs={
+            "class": "form-control rounded-pill px-3",
+            "placeholder": "Например: директора Иванова Ивана Ивановича",
+        })
+    )
+    acting_basis = forms.CharField(
+        label="Действует на основании",
+        max_length=200,
+        required=False,
+        widget=forms.TextInput(attrs={
+            "class": "form-control rounded-pill px-3",
+            "placeholder": "Например: Устава или Свидетельства ОГРНИП",
+        })
+    )
+    signatory_name = forms.CharField(
+        label="Подписант (И.О. Фамилия)",
+        max_length=150,
+        required=False,
+        widget=forms.TextInput(attrs={
+            "class": "form-control rounded-pill px-3",
+            "placeholder": "Например: И. И. Иванов",
+        })
+    )
     contact_person = forms.CharField(
         label="Контактное лицо (ФИО представителя)",
         max_length=150,
@@ -417,6 +444,9 @@ class LegalRegistrationForm(forms.Form):
         profile.bik = self.cleaned_data.get("bik", "").strip()
         profile.account_number = self.cleaned_data.get("account_number", "").strip()
         profile.corr_account = self.cleaned_data.get("corr_account", "").strip()
+        profile.director_representative = self.cleaned_data.get("director_representative", "").strip()
+        profile.acting_basis = self.cleaned_data.get("acting_basis", "").strip()
+        profile.signatory_name = self.cleaned_data.get("signatory_name", "").strip()
         profile.contact_person = contact_person
         profile.phone = self.cleaned_data["phone"].strip()
         profile.save()
@@ -553,7 +583,34 @@ class LegalProfileEditForm(forms.Form):
         widget=forms.TextInput(attrs={"class": "form-control rounded-pill px-3"})
     )
 
-    # Контакты
+    # Контакты и данные для договора поставки
+    director_representative = forms.CharField(
+        label="В лице кого действует (для договора)",
+        max_length=200,
+        required=False,
+        widget=forms.TextInput(attrs={
+            "class": "form-control rounded-pill px-3",
+            "placeholder": "Например: директора Иванова Ивана Ивановича",
+        })
+    )
+    acting_basis = forms.CharField(
+        label="Действует на основании",
+        max_length=200,
+        required=False,
+        widget=forms.TextInput(attrs={
+            "class": "form-control rounded-pill px-3",
+            "placeholder": "Например: Устава или Свидетельства ОГРНИП",
+        })
+    )
+    signatory_name = forms.CharField(
+        label="Подписант (И.О. Фамилия)",
+        max_length=150,
+        required=False,
+        widget=forms.TextInput(attrs={
+            "class": "form-control rounded-pill px-3",
+            "placeholder": "Например: И. И. Иванов",
+        })
+    )
     contact_person = forms.CharField(
         label="Контактное лицо",
         max_length=150,
@@ -584,6 +641,9 @@ class LegalProfileEditForm(forms.Form):
             "bik": profile.bik if profile else "",
             "account_number": profile.account_number if profile else "",
             "corr_account": profile.corr_account if profile else "",
+            "director_representative": profile.director_representative if profile else "",
+            "acting_basis": profile.acting_basis if profile else "",
+            "signatory_name": profile.signatory_name if profile else "",
             "contact_person": profile.contact_person if profile else (f"{user.first_name} {user.last_name}".strip()),
             "phone": profile.phone if profile else "",
         }
@@ -618,6 +678,9 @@ class LegalProfileEditForm(forms.Form):
         profile.bik = self.cleaned_data.get("bik", "").strip()
         profile.account_number = self.cleaned_data.get("account_number", "").strip()
         profile.corr_account = self.cleaned_data.get("corr_account", "").strip()
+        profile.director_representative = self.cleaned_data.get("director_representative", "").strip()
+        profile.acting_basis = self.cleaned_data.get("acting_basis", "").strip()
+        profile.signatory_name = self.cleaned_data.get("signatory_name", "").strip()
         profile.contact_person = contact_person
         profile.phone = self.cleaned_data["phone"].strip()
         profile.save()

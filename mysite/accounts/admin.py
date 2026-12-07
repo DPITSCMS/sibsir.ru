@@ -35,6 +35,9 @@ class UserProfileInline(admin.StackedInline):
                 "bik",
                 "account_number",
                 "corr_account",
+                "director_representative",
+                "acting_basis",
+                "signatory_name",
                 "contact_person"
             ),
             "classes": ("collapse",)
@@ -117,6 +120,9 @@ class UserProfileAdmin(admin.ModelAdmin):
                 "bik",
                 "account_number",
                 "corr_account",
+                "director_representative",
+                "acting_basis",
+                "signatory_name",
                 "contact_person"
             )
         }),

@@ -1540,3 +1540,444 @@ def clear_category_cache(sender, **kwargs):
     from django.core.cache import cache
     cache.delete("sibsir_nav_categories")
 
+
+class WholesaleContractTemplate(models.Model):
+    """Редактируемый образец (шаблон) договора поставки товара для оптовых покупателей."""
+    name = models.CharField(
+        max_length=200,
+        default="Договор поставки ИП Нахшкарян (основной бланк)",
+        verbose_name="Название шаблона",
+    )
+    is_default = models.BooleanField(
+        default=True,
+        verbose_name="Использовать по умолчанию",
+        help_text="Этот шаблон автоматически подставляется при создании новых оптовых договоров.",
+    )
+    is_active = models.BooleanField(default=True, verbose_name="Активен")
+    default_city = models.CharField(
+        max_length=100,
+        default="г. Омск",
+        verbose_name="Город по умолчанию",
+    )
+    default_shipment_address = models.CharField(
+        max_length=255,
+        default="г. Омск, ул. Зелёная, д. 16",
+        verbose_name="Место отгрузки / поставки по умолчанию",
+    )
+    default_valid_until = models.CharField(
+        max_length=100,
+        default="« 31 » декабря 2026 года",
+        verbose_name="Срок действия по умолчанию",
+    )
+    body_html = models.TextField(
+        verbose_name="Текст договора (HTML с переменными)",
+        help_text="Основной текст договора поставки (разделы 1–11). Поддерживает переменные {{ supplier_full_name }}, {{ buyer_name }} и др.",
+    )
+    specification_html = models.TextField(
+        verbose_name="Текст Приложения №1 (Спецификация)",
+        help_text="Текст Приложения №1 со встроенной таблицей товаров {{ specification_table }} и суммой {{ total_amount }}.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата создания")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="Дата обновления")
+
+    class Meta:
+        verbose_name = "Шаблон договора поставки (Опт)"
+        verbose_name_plural = "Шаблоны договоров поставки (Опт)"
+        ordering = ["-is_default", "-updated_at"]
+
+    def __str__(self):
+        mark = " ★" if self.is_default else ""
+        return f"{self.name}{mark}"
+
+    def save(self, *args, **kwargs):
+        from .contract_service import DEFAULT_CONTRACT_BODY_HTML, DEFAULT_SPECIFICATION_HTML
+        if not self.body_html:
+            self.body_html = DEFAULT_CONTRACT_BODY_HTML
+        if not self.specification_html:
+            self.specification_html = DEFAULT_SPECIFICATION_HTML
+        super().save(*args, **kwargs)
+        if self.is_default:
+            WholesaleContractTemplate.objects.exclude(pk=self.pk).filter(is_default=True).update(is_default=False)
+
+    @classmethod
+    def get_default(cls):
+        from .contract_service import DEFAULT_CONTRACT_BODY_HTML, DEFAULT_SPECIFICATION_HTML
+        tpl = cls.objects.filter(is_active=True, is_default=True).first()
+        if not tpl:
+            tpl = cls.objects.filter(is_active=True).first()
+        if not tpl:
+            tpl = cls.objects.create(
+                name="Договор поставки ИП Нахшкарян (основной бланк)",
+                is_default=True,
+                is_active=True,
+                body_html=DEFAULT_CONTRACT_BODY_HTML,
+                specification_html=DEFAULT_SPECIFICATION_HTML,
+            )
+        return tpl
+
+
+class WholesaleContract(models.Model):
+    """Индивидуальный договор поставки и спецификация для оптового покупателя / заказа."""
+    STATUS_CHOICES = [
+        ("draft", "Черновик"),
+        ("sent", "Отправлен покупателю"),
+        ("signed", "Подписан"),
+        ("archived", "Архив"),
+    ]
+
+    template = models.ForeignKey(
+        WholesaleContractTemplate,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="contracts",
+        verbose_name="Базовый шаблон договора",
+    )
+    order = models.ForeignKey(
+        Order,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="wholesale_contracts",
+        verbose_name="Связанный заказ",
+    )
+    buyer_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="wholesale_contracts",
+        verbose_name="Аккаунт оптового покупателя",
+    )
+
+    contract_number = models.CharField(
+        max_length=50,
+        blank=True,
+        verbose_name="Номер договора",
+        help_text="Если оставить пустым, будет присвоен автоматически",
+    )
+    contract_date = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name="Дата договора",
+    )
+    city = models.CharField(
+        max_length=100,
+        default="г. Омск",
+        verbose_name="Город заключения",
+    )
+    valid_until = models.CharField(
+        max_length=100,
+        default="« 31 » декабря 2026 года",
+        verbose_name="Действует до",
+    )
+    specification_number = models.PositiveIntegerField(
+        default=1,
+        verbose_name="Номер спецификации (Приложение №1)",
+    )
+    shipment_address = models.CharField(
+        max_length=255,
+        blank=True,
+        default="г. Омск, ул. Зелёная, д. 16",
+        verbose_name="Место отгрузки / поставки",
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default="draft",
+        verbose_name="Статус договора",
+    )
+    access_token = models.CharField(
+        max_length=64,
+        blank=True,
+        unique=True,
+        verbose_name="Токен доступа",
+    )
+
+    # --- Юридическая и финансовая информация ПОСТАВЩИКА (из SiteSettings с возможностью правки) ---
+    supplier_full_name = models.CharField(max_length=255, blank=True, verbose_name="Поставщик: полное наименование")
+    supplier_short_name = models.CharField(max_length=200, blank=True, verbose_name="Поставщик: краткое наименование")
+    supplier_representative = models.CharField(max_length=200, blank=True, verbose_name="Поставщик: в лице кого")
+    supplier_basis = models.CharField(max_length=255, blank=True, verbose_name="Поставщик: действует на основании")
+    supplier_legal_address = models.CharField(max_length=255, blank=True, verbose_name="Поставщик: юр. адрес")
+    supplier_actual_address = models.CharField(max_length=255, blank=True, verbose_name="Поставщик: факт. адрес")
+    supplier_inn = models.CharField(max_length=30, blank=True, verbose_name="Поставщик: ИНН")
+    supplier_ogrn = models.CharField(max_length=30, blank=True, verbose_name="Поставщик: ОГРН / ОГРНИП")
+    supplier_account = models.CharField(max_length=35, blank=True, verbose_name="Поставщик: р/сч")
+    supplier_corr_account = models.CharField(max_length=35, blank=True, verbose_name="Поставщик: к/сч")
+    supplier_bik = models.CharField(max_length=20, blank=True, verbose_name="Поставщик: БИК")
+    supplier_bank = models.CharField(max_length=255, blank=True, verbose_name="Поставщик: банк")
+    supplier_phone = models.CharField(max_length=120, blank=True, verbose_name="Поставщик: телефоны")
+    supplier_signatory = models.CharField(max_length=150, blank=True, verbose_name="Поставщик: подписант")
+
+    # --- Юридическая и финансовая информация ПОКУПАТЕЛЯ (из Order / UserProfile с возможностью правки) ---
+    buyer_name = models.CharField(max_length=255, blank=True, verbose_name="Покупатель: наименование организации / ИП")
+    buyer_representative = models.CharField(max_length=200, blank=True, verbose_name="Покупатель: в лице кого")
+    buyer_basis = models.CharField(max_length=255, blank=True, verbose_name="Покупатель: действует на основании")
+    buyer_signatory = models.CharField(max_length=150, blank=True, verbose_name="Покупатель: подписант")
+    buyer_inn = models.CharField(max_length=20, blank=True, verbose_name="Покупатель: ИНН")
+    buyer_kpp = models.CharField(max_length=20, blank=True, verbose_name="Покупатель: КПП")
+    buyer_ogrn = models.CharField(max_length=25, blank=True, verbose_name="Покупатель: ОГРН / ОГРНИП")
+    buyer_legal_address = models.CharField(max_length=255, blank=True, verbose_name="Покупатель: юр. адрес")
+    buyer_actual_address = models.CharField(max_length=255, blank=True, verbose_name="Покупатель: факт. адрес / доставка")
+    buyer_bank_name = models.CharField(max_length=255, blank=True, verbose_name="Покупатель: банк")
+    buyer_bik = models.CharField(max_length=20, blank=True, verbose_name="Покупатель: БИК")
+    buyer_account_number = models.CharField(max_length=35, blank=True, verbose_name="Покупатель: р/сч")
+    buyer_corr_account = models.CharField(max_length=35, blank=True, verbose_name="Покупатель: к/сч")
+    buyer_phone = models.CharField(max_length=60, blank=True, verbose_name="Покупатель: телефон")
+    buyer_email = models.CharField(max_length=120, blank=True, verbose_name="Покупатель: E-mail")
+
+    # --- Индивидуально редактируемый текст договора и спецификации ---
+    custom_body_html = models.TextField(
+        blank=True,
+        verbose_name="Индивидуальный текст договора (HTML)",
+        help_text="Если пусто, используется текст выбранного шаблона. Отредактируйте для индивидуальных условий.",
+    )
+    custom_specification_html = models.TextField(
+        blank=True,
+        verbose_name="Индивидуальный текст спецификации (HTML)",
+        help_text="Если пусто, используется текст Приложения №1 из выбранного шаблона.",
+    )
+    notes = models.TextField(blank=True, verbose_name="Внутренние заметки менеджера")
+
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата создания")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="Дата обновления")
+
+    class Meta:
+        verbose_name = "Договор поставки (Опт)"
+        verbose_name_plural = "Договоры поставки (Опт)"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        num = self.contract_number or f"б/н (#{self.pk})"
+        buyer = self.buyer_name or (self.order.company_name if self.order else "Покупатель не указан")
+        return f"Договор № {num} — {buyer}"
+
+    def populate_from_settings(self, site_settings=None, overwrite=False):
+        """Заполняет юридические и банковские реквизиты Поставщика из SiteSettings."""
+        from main.models import SiteSettings
+        s = site_settings or SiteSettings.get_solo()
+        mapping = {
+            "supplier_full_name": s.seller_full_name or "Индивидуальный предприниматель Нахшкарян Ашот Лерникович",
+            "supplier_short_name": "ИП Нахшкарян Ашот Лерникович" if "Нахшкарян" in (s.seller_full_name or s.brand_name or "") else (s.inn_kpp or s.brand_name),
+            "supplier_representative": s.seller_representative or "Нахшкарян Ашота Лерниковича",
+            "supplier_basis": s.seller_basis or "Свидетельства ЦН №75259 от 10.05.2001 г.",
+            "supplier_legal_address": s.seller_legal_address or "644006, г. Омск, ул. Братская, д. 11/1, кв. 12",
+            "supplier_actual_address": s.address or "644105, г. Омск, ул. Зеленая, д. 16",
+            "supplier_inn": s.seller_inn or "",
+            "supplier_ogrn": s.seller_ogrn or "",
+            "supplier_account": s.seller_account or "",
+            "supplier_corr_account": s.seller_corr_account or "",
+            "supplier_bik": s.seller_bik or "",
+            "supplier_bank": s.seller_bank or "",
+            "supplier_phone": s.seller_contract_phones or s.phone or "",
+            "supplier_signatory": s.seller_director or "А. Л. Нахшкарян",
+        }
+        for field, val in mapping.items():
+            if overwrite or not getattr(self, field, ""):
+                setattr(self, field, val)
+
+    def populate_from_profile(self, profile, overwrite=False):
+        """Заполняет юридические и банковские реквизиты Покупателя из профиля пользователя."""
+        if not profile:
+            return
+        user = getattr(profile, "user", None)
+        mapping = {
+            "buyer_name": profile.company_name or profile.display_name,
+            "buyer_representative": profile.director_representative or profile.contact_person or "",
+            "buyer_basis": profile.acting_basis or "",
+            "buyer_signatory": profile.signatory_name or profile.contact_person or "",
+            "buyer_inn": profile.inn or "",
+            "buyer_kpp": profile.kpp or "",
+            "buyer_ogrn": profile.ogrn or "",
+            "buyer_legal_address": profile.legal_address or "",
+            "buyer_actual_address": profile.delivery_address or profile.legal_address or "",
+            "buyer_bank_name": profile.bank_name or "",
+            "buyer_bik": profile.bik or "",
+            "buyer_account_number": profile.account_number or "",
+            "buyer_corr_account": profile.corr_account or "",
+            "buyer_phone": profile.phone or "",
+            "buyer_email": user.email if user else "",
+        }
+        for field, val in mapping.items():
+            if overwrite or not getattr(self, field, ""):
+                setattr(self, field, val)
+
+    def populate_from_order(self, order, overwrite=False):
+        """Заполняет юридические и банковские реквизиты Покупателя из заказа и связанного профиля."""
+        if not order:
+            return
+        profile = getattr(order.user, "profile", None) if order.user_id else None
+        if order.user_id and not self.buyer_user_id:
+            self.buyer_user_id = order.user_id
+
+        mapping = {
+            "buyer_name": order.company_name or (profile.company_name if profile else "") or order.name,
+            "buyer_representative": (profile.director_representative if profile else "") or order.name or "",
+            "buyer_basis": (profile.acting_basis if profile else "") or "",
+            "buyer_signatory": (profile.signatory_name if profile else "") or order.name or "",
+            "buyer_inn": order.inn or (profile.inn if profile else "") or "",
+            "buyer_kpp": order.kpp or (profile.kpp if profile else "") or "",
+            "buyer_ogrn": order.ogrn or (profile.ogrn if profile else "") or "",
+            "buyer_legal_address": order.legal_address or (profile.legal_address if profile else "") or "",
+            "buyer_actual_address": order.delivery_address or (profile.delivery_address if profile else "") or order.legal_address or "",
+            "buyer_bank_name": order.bank_name or (profile.bank_name if profile else "") or "",
+            "buyer_bik": order.bik or (profile.bik if profile else "") or "",
+            "buyer_account_number": order.account_number or (profile.account_number if profile else "") or "",
+            "buyer_corr_account": order.corr_account or (profile.corr_account if profile else "") or "",
+            "buyer_phone": order.phone or (profile.phone if profile else "") or "",
+            "buyer_email": order.email or (order.user.email if order.user_id else "") or "",
+        }
+        for field, val in mapping.items():
+            if overwrite or not getattr(self, field, ""):
+                setattr(self, field, val)
+
+        if (overwrite or not self.shipment_address) and order.delivery_address:
+            self.shipment_address = f"г. Омск, ул. Зелёная, д. 16 / {order.delivery_address}"
+
+    def sync_items_from_order(self, replace=True):
+        """Автоматически переносит товары из связанного заказа в спецификацию договора."""
+        if not self.order_id or not self.pk:
+            return 0
+        if replace:
+            self.items.all().delete()
+        order_items = self.order.get_order_items()
+        created_count = 0
+        for idx, item in enumerate(order_items, start=1):
+            if isinstance(item, dict):
+                product = None
+                title = item.get("title", "Продукция ТМ «Сибсыр»")
+                unit = item.get("unit", "шт.")
+                quantity = Decimal(str(item.get("quantity", 1)))
+                price = Decimal(str(item.get("price", 0)))
+            else:
+                product = item.product
+                title = item.title
+                unit = item.unit or "шт."
+                quantity = Decimal(str(item.quantity))
+                price = Decimal(str(item.price))
+            WholesaleContractItem.objects.create(
+                contract=self,
+                product=product,
+                title=title,
+                unit=unit,
+                quantity=quantity,
+                price=price,
+                sort_order=idx,
+            )
+            created_count += 1
+        return created_count
+
+    def calculate_total(self):
+        return sum((it.total for it in self.items.all()), Decimal("0.00"))
+
+    def get_total_in_words(self):
+        return amount_in_words(self.calculate_total())
+
+    def save(self, *args, **kwargs):
+        from django.utils import timezone
+        if not self.access_token:
+            self.access_token = uuid.uuid4().hex
+        if not self.contract_date:
+            self.contract_date = timezone.localdate()
+        if not self.template_id:
+            self.template = WholesaleContractTemplate.get_default()
+        if self.template:
+            if not self.city:
+                self.city = self.template.default_city
+            if not self.valid_until:
+                self.valid_until = self.template.default_valid_until
+            if not self.shipment_address:
+                self.shipment_address = self.template.default_shipment_address
+            if not self.custom_body_html:
+                self.custom_body_html = self.template.body_html
+            if not self.custom_specification_html:
+                self.custom_specification_html = self.template.specification_html
+
+        self.populate_from_settings(overwrite=False)
+        if self.order_id:
+            self.populate_from_order(self.order, overwrite=False)
+        elif self.buyer_user_id and hasattr(self.buyer_user, "profile"):
+            self.populate_from_profile(self.buyer_user.profile, overwrite=False)
+
+        is_new = self.pk is None
+        super().save(*args, **kwargs)
+
+        if not self.contract_number:
+            num = f"{self.order_id}" if self.order_id else f"{self.pk}"
+            self.contract_number = f"{num}/{self.contract_date.year}"
+            WholesaleContract.objects.filter(pk=self.pk).update(contract_number=self.contract_number)
+
+        if is_new and self.order_id and not self.items.exists():
+            self.sync_items_from_order(replace=False)
+
+    @classmethod
+    def get_or_create_for_order(cls, order):
+        """Возвращает существующий договор для заказа или автоматически создает новый."""
+        contract = cls.objects.filter(order=order).order_by("-created_at").first()
+        if contract:
+            return contract
+        contract = cls(
+            order=order,
+            buyer_user=order.user,
+            contract_date=order.created_at.date() if order.created_at else None,
+        )
+        contract.save()
+        return contract
+
+
+class WholesaleContractItem(models.Model):
+    """Товарная позиция в Спецификации №1 к договору поставки (авто из заказа или добавленная вручную)."""
+    contract = models.ForeignKey(
+        WholesaleContract,
+        on_delete=models.CASCADE,
+        related_name="items",
+        verbose_name="Договор поставки",
+    )
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="contract_items",
+        verbose_name="Товар из каталога",
+    )
+    title = models.CharField(max_length=255, verbose_name="Наименование Товара")
+    unit = models.CharField(max_length=30, default="шт.", verbose_name="Ед. изм.")
+    quantity = models.DecimalField(
+        max_digits=10,
+        decimal_places=3,
+        default=Decimal("1"),
+        verbose_name="Количество",
+    )
+    price = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        verbose_name="Цена, руб.",
+    )
+    sort_order = models.PositiveIntegerField(default=0, verbose_name="Порядок")
+
+    class Meta:
+        verbose_name = "Позиция спецификации"
+        verbose_name_plural = "Позиции спецификации (Приложение №1)"
+        ordering = ["sort_order", "id"]
+
+    def __str__(self):
+        return f"{self.title} — {self.quantity} {self.unit} x {self.price} ₽"
+
+    @property
+    def total(self):
+        return (self.quantity * self.price).quantize(Decimal("0.01"))
+
+    def save(self, *args, **kwargs):
+        if self.product:
+            if not self.title:
+                self.title = self.product.title
+            if not self.pk and (self.price is None or self.price == Decimal("0.00")):
+                ws_price = self.product.wholesale_price_numeric or self.product.effective_price_numeric or self.product.price_numeric
+                if ws_price:
+                    self.price = Decimal(str(ws_price))
+        super().save(*args, **kwargs)
+
+

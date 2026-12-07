@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Редактор договора поставки № {{ contract.contract_number }} — «Сибсыр»</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        :root {
+            --primary: #ff8400;
+            --primary-dark: #d96f00;
+            --bg: #f1f5f9;
+            --card: #ffffff;
+            --border: #e2e8f0;
+            --text: #0f172a;
+            --muted: #64748b;
+            --blue: #2563eb;
+            --green: #059669;
+            --danger: #dc2626;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            font-size: 13.5px;
+            line-height: 1.45;
+            padding-bottom: 90px;
+        }
+        .editor-topbar {
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            background: #0f172a;
+            color: #f8fafc;
+            padding: 12px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            box-shadow: 0 4px 18px rgba(15, 23, 42, 0.25);
+        }
+        .topbar-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .brand-pill {
+            background: linear-gradient(135deg, #ff8400, #ea580c);
+            color: #fff;
+            font-weight: 800;
+            padding: 5px 11px;
+            border-radius: 7px;
+            font-size: 13px;
+            letter-spacing: 0.4px;
+        }
+        .topbar-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            border: 1px solid transparent;
+            border-radius: 8px;
+            padding: 8px 14px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            transition: all 0.15s ease;
+            font-family: inherit;
+        }
+        .btn-primary { background: var(--primary); color: #fff; }
+        .btn-primary:hover { background: var(--primary-dark); }
+        .btn-success { background: var(--green); color: #fff; }
+        .btn-success:hover { background: #047857; }
+        .btn-blue { background: var(--blue); color: #fff; }
+        .btn-blue:hover { background: #1d4ed8; }
+        .btn-outline { background: #fff; color: #334155; border-color: #cbd5e1; }
+        .btn-outline:hover { background: #f8fafc; border-color: #94a3b8; }
+        .btn-dark-outline { background: rgba(255,255,255,0.08); color: #f1f5f9; border-color: rgba(255,255,255,0.2); }
+        .btn-dark-outline:hover { background: rgba(255,255,255,0.16); }
+        .btn-sm { padding: 5px 10px; font-size: 12px; }
+        .btn-danger-soft { background: #fef2f2; color: var(--danger); border-color: #fecaca; }
+        .btn-danger-soft:hover { background: #fee2e2; }
+
+        .container {
+            max-width: 1180px;
+            margin: 22px auto;
+            padding: 0 18px;
+        }
+        .alert {
+            padding: 12px 16px;
+            border-radius: 10px;
+            margin-bottom: 16px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .alert-success { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+        .alert-info { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
+        .alert-warning { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
+
+        .tabs-nav {
+            display: flex;
+            gap: 6px;
+            background: #e2e8f0;
+            padding: 5px;
+            border-radius: 12px;
+            margin-bottom: 18px;
+            flex-wrap: wrap;
+        }
+        .tab-btn {
+            border: none;
+            background: transparent;
+            padding: 9px 16px;
+            border-radius: 9px;
+            font-weight: 600;
+            font-size: 13px;
+            color: #475569;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            font-family: inherit;
+        }
+        .tab-btn.active {
+            background: #fff;
+            color: #0f172a;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        }
+        .tab-btn.active i { color: var(--primary); }
+        .tab-panel { display: none; }
+        .tab-panel.active { display: block; }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 20px 22px;
+            margin-bottom: 18px;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+        }
+        .card-header-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            padding-bottom: 12px;
+            margin-bottom: 16px;
+            border-bottom: 1px solid var(--border);
+        }
+        .card-title {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+        .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+        .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+        @media (max-width: 900px) {
+            .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+        }
+        .field { margin-bottom: 12px; }
+        .field label {
+            display: block;
+            font-size: 12px;
+            font-weight: 600;
+            color: #334155;
+            margin-bottom: 4px;
+        }
+        .field input[type="text"],
+        .field input[type="date"],
+        .field input[type="number"],
+        .field input[type="email"],
+        .field select,
+        .field textarea {
+            width: 100%;
+            padding: 8px 11px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 13px;
+            font-family: inherit;
+            color: var(--text);
+            background: #fff;
+        }
+        .field input:focus, .field select:focus, .field textarea:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(255, 132, 0, 0.14);
+        }
+        .field input[readonly], .field textarea[readonly] {
+            background: #f8fafc;
+            color: #475569;
+        }
+
+        /* Catalog picker */
+        .catalog-picker-box {
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 14px;
+            margin-bottom: 16px;
+        }
+        .catalog-picker-row {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            align-items: flex-end;
+        }
+        .catalog-picker-row .grow { flex: 1 1 320px; }
+
+        /* Spec items table */
+        .spec-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 8px;
+        }
+        .spec-table th {
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            padding: 8px;
+            font-size: 12px;
+            text-align: left;
+            color: #475569;
+        }
+        .spec-table td {
+            border: 1px solid #e2e8f0;
+            padding: 6px;
+            vertical-align: middle;
+        }
+        .spec-table input {
+            width: 100%;
+            padding: 6px 8px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 13px;
+            font-family: inherit;
+        }
+        .spec-table input.num { text-align: right; }
+        .spec-summary-bar {
+            margin-top: 14px;
+            padding: 12px 16px;
+            background: #fff7ed;
+            border: 1px solid #fed7aa;
+            border-radius: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .spec-summary-total {
+            font-size: 18px;
+            font-weight: 800;
+            color: #9a3412;
+        }
+
+        /* Placeholders */
+        .placeholder-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            max-height: 145px;
+            overflow-y: auto;
+            padding: 10px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            margin-bottom: 12px;
+        }
+        .ph-chip {
+            background: #fff;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 3px 8px;
+            font-size: 11.5px;
+            cursor: pointer;
+            color: #1e293b;
+            transition: all 0.15s ease;
+        }
+        .ph-chip:hover {
+            border-color: var(--primary);
+            background: #fff7ed;
+            color: #9a3412;
+        }
+        .ph-chip code {
+            color: #2563eb;
+            font-weight: 600;
+        }
+        .code-editor {
+            font-family: Consolas, "Courier New", monospace !important;
+            font-size: 12.5px !important;
+            line-height: 1.5 !important;
+            min-height: 360px;
+        }
+        .sticky-footer {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: #ffffff;
+            border-top: 1px solid #cbd5e1;
+            padding: 12px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            z-index: 90;
+            box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+        }
+    </style>
+</head>
+<body>
+
+<div class="editor-topbar">
+    <div class="topbar-left">
+        <span class="brand-pill">{{ site_settings.brand_short_name|default:"СИБСЫР" }}</span>
+        <div>
+            <div style="font-weight: 700; font-size: 15px;">Редактор договора поставки № {{ contract.contract_number }}</div>
+            <div style="font-size: 12px; color: #94a3b8;">
+                {{ contract.buyer_name|default:"Оптовый покупатель" }}
+                {% if contract.order %} • Заказ #{{ contract.order.id }}{% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="topbar-actions">
+        <a href="{% url 'shop:contract_detail' contract_id=contract.id %}" class="btn btn-dark-outline">
+            <i class="bi bi-eye"></i> Предпросмотр / Печать
+        </a>
+        <a href="{% url 'shop:contract_download' contract_id=contract.id %}" class="btn btn-blue">
+            <i class="bi bi-file-earmark-word"></i> Скачать .doc
+        </a>
+        {% if is_staff %}
+            <a href="/admin/shop/wholesalecontract/{{ contract.id }}/change/" class="btn btn-dark-outline">
+                <i class="bi bi-sliders"></i> В админку
+            </a>
+        {% else %}
+            <a href="{% url 'accounts:profile' %}" class="btn btn-dark-outline">
+                <i class="bi bi-person-circle"></i> Личный кабинет
+            </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="container">
+    {% if messages %}
+        {% for message in messages %}
+        <div class="alert alert-{{ message.tags|default:'info' }}">
+            <i class="bi bi-check-circle-fill"></i> {{ message }}
+        </div>
+        {% endfor %}
+    {% endif %}
+
+    <form method="POST" id="contractEditorForm">
+        {% csrf_token %}
+        <input type="hidden" name="action" id="formActionInput" value="save">
+
+        <div class="tabs-nav">
+            <button type="button" class="tab-btn active" data-tab="tab-spec">
+                <i class="bi bi-box-seam"></i> 1. Товары и Спецификация №1
+            </button>
+            <button type="button" class="tab-btn" data-tab="tab-parties">
+                <i class="bi bi-building"></i> 2. Юридические и финансовые реквизиты
+            </button>
+            <button type="button" class="tab-btn" data-tab="tab-general">
+                <i class="bi bi-sliders"></i> 3. Параметры договора
+            </button>
+            <button type="button" class="tab-btn" data-tab="tab-text">
+                <i class="bi bi-file-earmark-text"></i> 4. Редактирование текста образца
+            </button>
+        </div>
+
+        <!-- TAB 1: SPECIFICATION & PRODUCTS -->
+        <div class="tab-panel active" id="tab-spec">
+            <div class="card">
+                <div class="card-header-row">
+                    <h3 class="card-title"><i class="bi bi-table" style="color: var(--primary);"></i> Приложение №1 — Спецификация № {{ contract.specification_number }}</h3>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        {% if contract.order %}
+                        <button type="button" class="btn btn-blue btn-sm" onclick="submitQuickAction('sync_order_items')" title="Автоматически загрузить все товары из связанного заказа">
+                            <i class="bi bi-arrow-repeat"></i> Загрузить товары из заказа #{{ contract.order.id }}
+                        </button>
+                        {% endif %}
+                        <button type="button" class="btn btn-outline btn-sm" onclick="addSpecRow('', '', 'шт.', 1, 0)">
+                            <i class="bi bi-plus-lg"></i> Добавить позицию вручную
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Catalog Picker -->
+                <div class="catalog-picker-box">
+                    <div style="font-weight: 700; font-size: 12.5px; margin-bottom: 8px; color: #334155;">
+                        <i class="bi bi-search" style="color: var(--primary);"></i> Быстрое добавление товара из каталога «Сибсыр»
+                    </div>
+                    <div class="catalog-picker-row">
+                        <div class="grow">
+                            <input type="text" id="catalogSearchInput" placeholder="Поиск по названию сыра, масла или категории..." style="width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 7px; margin-bottom: 6px;">
+                            <select id="catalogProductSelect" style="width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px;">
+                                <option value="">— Выберите товар из каталога —</option>
+                                {% for p in products_catalog %}
+                                <option value="{{ p.id }}">
+                                    [{{ p.category }}] {{ p.title }}{% if p.weight %} ({{ p.weight }}){% endif %} — {% if p.wholesale_price %}опт {{ p.wholesale_price|floatformat:0 }} ₽{% else %}{{ p.price|floatformat:0 }} ₽{% endif %}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div style="width: 100px;">
+                            <label style="display: block; font-size: 11px; font-weight: 600; color: #475569; margin-bottom: 3px;">Кол-во</label>
+                            <input type="number" id="catalogQtyInput" value="10" min="0.1" step="any" style="width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 7px;">
+                        </div>
+                        <button type="button" class="btn btn-primary" onclick="addSelectedCatalogProduct()">
+                            <i class="bi bi-cart-plus"></i> Добавить в договор
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Specification Table -->
+                <div style="overflow-x: auto;">
+                    <table class="spec-table" id="specItemsTable">
+                        <thead>
+                            <tr>
+                                <th style="width: 40px; text-align: center;">№</th>
+                                <th>Наименование Товара</th>
+                                <th style="width: 110px;">Кол-во</th>
+                                <th style="width: 90px;">Ед. изм.</th>
+                                <th style="width: 130px;">Цена, руб.</th>
+                                <th style="width: 130px; text-align: right;">Сумма, руб.</th>
+                                <th style="width: 46px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="specItemsBody">
+                            {% for item in items %}
+                            <tr class="spec-row">
+                                <td class="row-num" style="text-align: center; font-weight: 600; color: #64748b;">{{ forloop.counter }}</td>
+                                <td>
+                                    <input type="hidden" name="item_product_id[]" value="{{ item.product_id|default:'' }}">
+                                    <input type="text" name="item_title[]" value="{{ item.title }}" placeholder="Наименование товара" required>
+                                </td>
+                                <td><input type="number" step="any" min="0" name="item_quantity[]" value="{{ item.quantity|stringformat:'g' }}" class="num qty-input" oninput="recalcSpecTotals()"></td>
+                                <td><input type="text" name="item_unit[]" value="{{ item.unit }}" placeholder="шт. / кг"></td>
+                                <td><input type="number" step="0.01" min="0" name="item_price[]" value="{{ item.price|stringformat:'0.2f' }}" class="num price-input" oninput="recalcSpecTotals()"></td>
+                                <td class="row-total" style="text-align: right; font-weight: 700; white-space: nowrap;">{{ item.total|floatformat:2 }}</td>
+                                <td style="text-align: center;">
+                                    <button type="button" class="btn btn-danger-soft btn-sm" onclick="removeSpecRow(this)" title="Удалить позицию">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="spec-summary-bar">
+                    <div>
+                        <span style="color: #7c2d12; font-weight: 600;">Позиций: <strong id="specRowCount">{{ items|length }}</strong></span>
+                        <div style="font-size: 12px; color: #9a3412; margin-top: 2px;">Сумма прописью автоматически подставляется в п. 2 Приложения №1 при сохранении и печати.</div>
+                    </div>
+                    <div class="spec-summary-total">ИТОГО: <span id="specGrandTotal">{{ total_amount|floatformat:2 }}</span> ₽</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: LEGAL & FINANCIAL REQUISITES -->
+        <div class="tab-panel" id="tab-parties">
+            <div class="grid-2">
+                <!-- BUYER -->
+                <div class="card">
+                    <div class="card-header-row">
+                        <h3 class="card-title"><i class="bi bi-briefcase" style="color: var(--blue);"></i> Покупатель (Оптовый клиент)</h3>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="submitQuickAction('refresh_buyer')" title="Подтянуть реквизиты из заказа или профиля">
+                            <i class="bi bi-arrow-clockwise"></i> Подтянуть из профиля / заказа
+                        </button>
+                    </div>
+                    <div class="field">
+                        <label>Наименование организации / ИП</label>
+                        <input type="text" name="buyer_name" value="{{ contract.buyer_name }}" placeholder="ООО «Сырная Лавка» или ИП Иванов И.И.">
+                    </div>
+                    <div class="grid-2">
+                        <div class="field">
+                            <label>В лице кого (род. падеж)</label>
+                            <input type="text" name="buyer_representative" value="{{ contract.buyer_representative }}" placeholder="директора Иванова Ивана Ивановича">
+                        </div>
+                        <div class="field">
+                            <label>Действует на основании</label>
+                            <input type="text" name="buyer_basis" value="{{ contract.buyer_basis }}" placeholder="Устава / Свидетельства ОГРНИП">
+                        </div>
+                    </div>
+                    <div class="grid-3">
+                        <div class="field">
+                            <label>ИНН</label>
+                            <input type="text" name="buyer_inn" value="{{ contract.buyer_inn }}">
+                        </div>
+                        <div class="field">
+                            <label>КПП</label>
+                            <input type="text" name="buyer_kpp" value="{{ contract.buyer_kpp }}">
+                        </div>
+                        <div class="field">
+                            <label>ОГРН / ОГРНИП</label>
+                            <input type="text" name="buyer_ogrn" value="{{ contract.buyer_ogrn }}">
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>Юридический адрес</label>
+                        <input type="text" name="buyer_legal_address" value="{{ contract.buyer_legal_address }}">
+                    </div>
+                    <div class="field">
+                        <label>Фактический адрес / адрес доставки</label>
+                        <input type="text" name="buyer_actual_address" value="{{ contract.buyer_actual_address }}">
+                    </div>
+                    <div class="grid-2">
+                        <div class="field">
+                            <label>Наименование банка</label>
+                            <input type="text" name="buyer_bank_name" value="{{ contract.buyer_bank_name }}">
+                        </div>
+                        <div class="field">
+                            <label>БИК банка</label>
+                            <input type="text" name="buyer_bik" value="{{ contract.buyer_bik }}">
+                        </div>
+                    </div>
+                    <div class="grid-2">
+                        <div class="field">
+                            <label>Расчетный счет (р/сч)</label>
+                            <input type="text" name="buyer_account_number" value="{{ contract.buyer_account_number }}">
+                        </div>
+                        <div class="field">
+                            <label>Корреспондентский счет (к/сч)</label>
+                            <input type="text" name="buyer_corr_account" value="{{ contract.buyer_corr_account }}">
+                        </div>
+                    </div>
+                    <div class="grid-3">
+                        <div class="field">
+                            <label>Телефон</label>
+                            <input type="text" name="buyer_phone" value="{{ contract.buyer_phone }}">
+                        </div>
+                        <div class="field">
+                            <label>E-mail</label>
+                            <input type="email" name="buyer_email" value="{{ contract.buyer_email }}">
+                        </div>
+                        <div class="field">
+                            <label>Подписант (И.О. Фамилия)</label>
+                            <input type="text" name="buyer_signatory" value="{{ contract.buyer_signatory }}" placeholder="И. И. Иванов">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SUPPLIER -->
+                <div class="card">
+                    <div class="card-header-row">
+                        <h3 class="card-title"><i class="bi bi-shield-check" style="color: var(--green);"></i> Поставщик (Компания)</h3>
+                        {% if is_staff %}
+                        <button type="button" class="btn btn-outline btn-sm" onclick="submitQuickAction('refresh_supplier')" title="Обновить реквизиты из Настроек сайта">
+                            <i class="bi bi-arrow-clockwise"></i> Обновить из настроек сайта
+                        </button>
+                        {% endif %}
+                    </div>
+                    {% if not is_staff %}
+                    <div class="alert alert-info" style="font-size: 12px; padding: 8px 12px;">
+                        <i class="bi bi-lock-fill"></i> Юридические и банковские реквизиты Поставщика заполняются автоматически и защищены от изменений.
+                    </div>
+                    {% endif %}
+                    <div class="field">
+                        <label>Полное наименование Поставщика</label>
+                        <input type="text" name="supplier_full_name" value="{{ contract.supplier_full_name }}" {% if not is_staff %}readonly{% endif %}>
+                    </div>
+                    <div class="field">
+                        <label>Краткое наименование (для блока реквизитов)</label>
+                        <input type="text" name="supplier_short_name" value="{{ contract.supplier_short_name }}" {% if not is_staff %}readonly{% endif %}>
+                    </div>
+                    <div class="grid-2">
+                        <div class="field">
+                            <label>В лице кого (род. падеж)</label>
+                            <input type="text" name="supplier_representative" value="{{ contract.supplier_representative }}" {% if not is_staff %}readonly{% endif %}>
+                        </div>
+                        <div class="field">
+                            <label>Действует на основании</label>
+                            <input type="text" name="supplier_basis" value="{{ contract.supplier_basis }}" {% if not is_staff %}readonly{% endif %}>
+                        </div>
+                    </div>
+                    <div class="grid-2">
+                        <div class="field">
+                            <label>ИНН</label>
+                            <input type="text" name="supplier_inn" value="{{ contract.supplier_inn }}" {% if not is_staff %}readonly{% endif %}>
+                        </div>
+                        <div class="field">
+                            <label>ОГРН / ОГРНИП</label>
+                            <input type="text" name="supplier_ogrn" value="{{ contract.supplier_ogrn }}" {% if not is_staff %}readonly{% endif %}>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>Юридический адрес</label>
+                        <input type="text" name="supplier_legal_address" value="{{ contract.supplier_legal_address }}" {% if not is_staff %}readonly{% endif %}>
+                    </div>
+                    <div class="field">
+                        <label>Фактический адрес</label>
+                        <input type="text" name="supplier_actual_address" value="{{ contract.supplier_actual_address }}" {% if not is_staff %}readonly{% endif %}>
+                    </div>
+                    <div class="grid-2">
+                        <div class="field">
+                            <label>Банк</label>
+                            <input type="text" name="supplier_bank" value="{{ contract.supplier_bank }}" {% if not is_staff %}readonly{% endif %}>
+                        </div>
+                        <div class="field">
+                            <label>БИК</label>
+                            <input type="text" name="supplier_bik" value="{{ contract.supplier_bik }}" {% if not is_staff %}readonly{% endif %}>
+                        </div>
+                    </div>
+                    <div class="grid-2">
+                        <div class="field">
+                            <label>Расчетный счет (р/сч)</label>
+                            <input type="text" name="supplier_account" value="{{ contract.supplier_account }}" {% if not is_staff %}readonly{% endif %}>
+                        </div>
+                        <div class="field">
+                            <label>Корр. счет (к/сч)</label>
+                            <input type="text" name="supplier_corr_account" value="{{ contract.supplier_corr_account }}" {% if not is_staff %}readonly{% endif %}>
+                        </div>
+                    </div>
+                    <div class="grid-2">
+                        <div class="field">
+                            <label>Телефоны</label>
+                            <input type="text" name="supplier_phone" value="{{ contract.supplier_phone }}" {% if not is_staff %}readonly{% endif %}>
+                        </div>
+                        <div class="field">
+                            <label>Подписант</label>
+                            <input type="text" name="supplier_signatory" value="{{ contract.supplier_signatory }}" {% if not is_staff %}readonly{% endif %}>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: GENERAL METADATA -->
+        <div class="tab-panel" id="tab-general">
+            <div class="card">
+                <div class="card-header-row">
+                    <h3 class="card-title"><i class="bi bi-file-earmark-ruled" style="color: var(--primary);"></i> Основные параметры договора</h3>
+                </div>
+                <div class="grid-4">
+                    <div class="field">
+                        <label>Номер договора</label>
+                        <input type="text" name="contract_number" value="{{ contract.contract_number }}">
+                    </div>
+                    <div class="field">
+                        <label>Дата договора</label>
+                        <input type="date" name="contract_date" value="{{ contract.contract_date|date:'Y-m-d' }}">
+                    </div>
+                    <div class="field">
+                        <label>Город заключения</label>
+                        <input type="text" name="city" value="{{ contract.city }}">
+                    </div>
+                    <div class="field">
+                        <label>Срок действия (до)</label>
+                        <input type="text" name="valid_until" value="{{ contract.valid_until }}">
+                    </div>
+                </div>
+                <div class="grid-3">
+                    <div class="field">
+                        <label>Номер спецификации (Приложение №1)</label>
+                        <input type="number" min="1" name="specification_number" value="{{ contract.specification_number }}">
+                    </div>
+                    <div class="field" style="grid-column: span 2;">
+                        <label>Место отгрузки / поставки (п. 3 Спецификации)</label>
+                        <input type="text" name="shipment_address" value="{{ contract.shipment_address }}">
+                    </div>
+                </div>
+                {% if is_staff %}
+                <div class="grid-2">
+                    <div class="field">
+                        <label>Статус договора</label>
+                        <select name="status">
+                            {% for code, label in contract.STATUS_CHOICES %}
+                            <option value="{{ code }}" {% if contract.status == code %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>Связанный заказ (для автоподгрузки товаров)</label>
+                        <select name="order_id">
+                            <option value="">— Без привязки к заказу —</option>
+                            {% for ord in available_orders %}
+                            <option value="{{ ord.id }}" {% if contract.order_id == ord.id %}selected{% endif %}>
+                                Заказ #{{ ord.id }} — {{ ord.company_name|default:ord.name }} ({{ ord.total_price }} ₽)
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="field">
+                    <label>Внутренние заметки менеджера (не попадают в печать)</label>
+                    <textarea name="notes" rows="2">{{ contract.notes }}</textarea>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- TAB 4: EDITABLE TEMPLATE BODY -->
+        <div class="tab-panel" id="tab-text">
+            <div class="card">
+                <div class="card-header-row">
+                    <h3 class="card-title"><i class="bi bi-code-square" style="color: var(--primary);"></i> Редактируемый текст договора и Приложения №1</h3>
+                    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                        <select name="template_id" style="padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 12.5px;">
+                            {% for tpl in templates_list %}
+                            <option value="{{ tpl.id }}" {% if contract.template_id == tpl.id %}selected{% endif %}>{{ tpl.name }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="if(confirm('Заменить текущий текст договора и спецификации стандартным образцом?')) submitQuickAction('reset_template')">
+                            <i class="bi bi-arrow-counterclockwise"></i> Сбросить к образцу
+                        </button>
+                    </div>
+                </div>
+
+                <div style="font-size: 12px; font-weight: 600; color: #475569; margin-bottom: 6px;">
+                    Переменные для автоподстановки (нажмите, чтобы вставить в активное текстовое поле):
+                </div>
+                <div class="placeholder-chips">
+                    {% for ph_code, ph_desc in placeholders %}
+                    <button type="button" class="ph-chip" onclick="insertPlaceholder('{{ ph_code }}')" title="{{ ph_desc }}">
+                        <code>{{ ph_code }}</code> — {{ ph_desc }}
+                    </button>
+                    {% endfor %}
+                </div>
+
+                <div class="field">
+                    <label>Текст основного договора поставки (разделы 1–11)</label>
+                    <textarea name="custom_body_html" id="bodyHtmlTextarea" class="code-editor" onfocus="activeEditorId='bodyHtmlTextarea'">{{ contract.custom_body_html }}</textarea>
+                </div>
+
+                <div class="field">
+                    <label>Текст Приложения №1 (Спецификация)</label>
+                    <textarea name="custom_specification_html" id="specHtmlTextarea" class="code-editor" style="min-height: 200px;" onfocus="activeEditorId='specHtmlTextarea'">{{ contract.custom_specification_html }}</textarea>
+                </div>
+            </div>
+        </div>
+
+        <div class="sticky-footer">
+            <div style="font-size: 12.5px; color: var(--muted);">
+                Все изменения реквизитов, товаров и текста автоматически внедряются в печатную форму и файл Word (.doc).
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="submit" class="btn btn-outline" onclick="document.getElementById('formActionInput').value='save'">
+                    <i class="bi bi-floppy"></i> Сохранить
+                </button>
+                <button type="submit" class="btn btn-primary" onclick="document.getElementById('formActionInput').value='save_and_preview'">
+                    <i class="bi bi-printer"></i> Сохранить и открыть печать
+                </button>
+                <button type="submit" class="btn btn-blue" onclick="document.getElementById('formActionInput').value='save_and_download'">
+                    <i class="bi bi-file-earmark-word"></i> Сохранить и скачать .doc
+                </button>
+            </div>
+        </div>
+    </form>
+</div>
+
+<script>
+const PRODUCTS_CATALOG = {{ products_catalog_json|safe }};
+let activeEditorId = 'bodyHtmlTextarea';
+
+// Tabs
+document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.tab).classList.add('active');
+    });
+});
+
+// Quick action submit
+function submitQuickAction(actionName) {
+    document.getElementById('formActionInput').value = actionName;
+    document.getElementById('contractEditorForm').submit();
+}
+
+// Catalog live search filter
+const searchInput = document.getElementById('catalogSearchInput');
+const productSelect = document.getElementById('catalogProductSelect');
+if (searchInput && productSelect) {
+    searchInput.addEventListener('input', () => {
+        const q = searchInput.value.trim().toLowerCase();
+        Array.from(productSelect.options).forEach((opt, idx) => {
+            if (idx === 0) return;
+            const visible = !q || opt.textContent.toLowerCase().includes(q);
+            opt.hidden = !visible;
+        });
+    });
+}
+
+function addSelectedCatalogProduct() {
+    const pid = productSelect.value;
+    if (!pid) {
+        alert('Выберите товар из каталога.');
+        return;
+    }
+    const prod = PRODUCTS_CATALOG.find(p => String(p.id) === String(pid));
+    if (!prod) return;
+    const qty = parseFloat(document.getElementById('catalogQtyInput').value) || 1;
+    const title = prod.weight ? `${prod.title} (${prod.weight})` : prod.title;
+    addSpecRow(prod.id, title, prod.unit || 'шт.', qty, prod.price || 0);
+}
+
+function escapeAttr(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function addSpecRow(productId, title, unit, qty, price) {
+    const tbody = document.getElementById('specItemsBody');
+    const tr = document.createElement('tr');
+    tr.className = 'spec-row';
+    tr.innerHTML = `
+        <td class="row-num" style="text-align: center; font-weight: 600; color: #64748b;"></td>
+        <td>
+            <input type="hidden" name="item_product_id[]" value="${escapeAttr(productId)}">
+            <input type="text" name="item_title[]" value="${escapeAttr(title)}" placeholder="Наименование товара" required>
+        </td>
+        <td><input type="number" step="any" min="0" name="item_quantity[]" value="${qty}" class="num qty-input" oninput="recalcSpecTotals()"></td>
+        <td><input type="text" name="item_unit[]" value="${escapeAttr(unit || 'шт.')}" placeholder="шт. / кг"></td>
+        <td><input type="number" step="0.01" min="0" name="item_price[]" value="${Number(price || 0).toFixed(2)}" class="num price-input" oninput="recalcSpecTotals()"></td>
+        <td class="row-total" style="text-align: right; font-weight: 700; white-space: nowrap;">0.00</td>
+        <td style="text-align: center;">
+            <button type="button" class="btn btn-danger-soft btn-sm" onclick="removeSpecRow(this)" title="Удалить позицию">
+                <i class="bi bi-trash"></i>
+            </button>
+        </td>
+    `;
+    tbody.appendChild(tr);
+    recalcSpecTotals();
+}
+
+function removeSpecRow(btn) {
+    const tr = btn.closest('tr');
+    if (tr) tr.remove();
+    recalcSpecTotals();
+}
+
+function recalcSpecTotals() {
+    const rows = document.querySelectorAll('#specItemsBody tr.spec-row');
+    let grand = 0;
+    rows.forEach((tr, idx) => {
+        const numCell = tr.querySelector('.row-num');
+        if (numCell) numCell.textContent = idx + 1;
+        const qty = parseFloat((tr.querySelector('.qty-input')?.value || '0').replace(',', '.')) || 0;
+        const price = parseFloat((tr.querySelector('.price-input')?.value || '0').replace(',', '.')) || 0;
+        const total = qty * price;
+        grand += total;
+        const totalCell = tr.querySelector('.row-total');
+        if (totalCell) {
+            totalCell.textContent = total.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+    });
+    const countEl = document.getElementById('specRowCount');
+    const grandEl = document.getElementById('specGrandTotal');
+    if (countEl) countEl.textContent = rows.length;
+    if (grandEl) grandEl.textContent = grand.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function insertPlaceholder(code) {
+    const ta = document.getElementById(activeEditorId) || document.getElementById('bodyHtmlTextarea');
+    if (!ta) return;
+    const start = ta.selectionStart || 0;
+    const end = ta.selectionEnd || 0;
+    ta.value = ta.value.substring(0, start) + code + ta.value.substring(end);
+    ta.focus();
+    ta.selectionStart = ta.selectionEnd = start + code.length;
+}
+
+recalcSpecTotals();
+</script>
+</body>
+</html>

@@ -255,6 +255,23 @@
                             </span>
                             <i class="bi bi-box-arrow-up-right small"></i>
                         </a>
+
+                        <a href="{% url 'shop:order_token_doc' token=order.order_token doc_type='contract' %}" target="_blank" class="btn btn-primary rounded-pill py-2 d-flex align-items-center justify-content-between px-3">
+                            <span class="d-flex align-items-center gap-2">
+                                <i class="bi bi-file-earmark-ruled fs-5"></i>
+                                <span>Договор поставки и Спецификация</span>
+                            </span>
+                            <i class="bi bi-box-arrow-up-right small"></i>
+                        </a>
+
+                        <div class="d-flex gap-2">
+                            <a href="{% url 'shop:order_contract_edit' order_id=order.id %}" class="btn btn-outline-success rounded-pill py-2 flex-fill small fw-semibold">
+                                <i class="bi bi-pencil-square me-1"></i>Редактировать договор
+                            </a>
+                            <a href="{% url 'shop:order_contract_download' order_id=order.id %}" class="btn btn-outline-primary rounded-pill py-2 flex-fill small fw-semibold">
+                                <i class="bi bi-file-earmark-word me-1"></i>Скачать .doc
+                            </a>
+                        </div>
                         {% endif %}
 
                         <a href="{% url 'shop:order_token_doc' token=order.order_token doc_type='receipt' %}" target="_blank" class="btn btn-outline-success rounded-pill py-2 d-flex align-items-center justify-content-between px-3">

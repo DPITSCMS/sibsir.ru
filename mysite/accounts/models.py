@@ -85,6 +85,24 @@ class UserProfile(models.Model):
         blank=True,
         verbose_name="Контактное лицо",
     )
+    director_representative = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name="Представитель для договора (в лице кого)",
+        help_text="Например: директора Иванова Ивана Ивановича (в род. падеже)",
+    )
+    acting_basis = models.CharField(
+        max_length=200,
+        blank=True,
+        verbose_name="Действует на основании",
+        help_text="Например: Устава, Свидетельства ОГРНИП №... или Доверенности №...",
+    )
+    signatory_name = models.CharField(
+        max_length=150,
+        blank=True,
+        verbose_name="Подписант (И.О. Фамилия)",
+        help_text="Например: И. И. Иванов (указывается рядом с подписью в договоре)",
+    )
 
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата регистрации")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="Дата обновления")

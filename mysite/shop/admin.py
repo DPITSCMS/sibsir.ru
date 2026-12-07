@@ -10,7 +10,19 @@ from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.urls import reverse, path
 from main.admin_mixins import RichTextAdminMixin, DragDropReorderMixin
-from .models import Category, Product, Promotion, PromoCode, Order, OrderItem, Review
+from .models import (
+    Category,
+    Product,
+    Promotion,
+    PromoCode,
+    Order,
+    OrderItem,
+    Review,
+    WholesaleContractTemplate,
+    WholesaleContract,
+    WholesaleContractItem,
+)
+from .contract_service import CONTRACT_PLACEHOLDERS
 from .price_manager import (
     export_catalog_prices_xlsx,
     generate_empty_price_template_xlsx,
@@ -979,6 +991,7 @@ class OrderAdmin(admin.ModelAdmin):
         waybill_url = reverse("shop:order_waybill", args=[obj.id])
         torg12_url = reverse("shop:order_torg12", args=[obj.id])
         bill_url = reverse("shop:order_bill", args=[obj.id])
+        contract_url = reverse("shop:order_contract", args=[obj.id])
 
         return format_html(
             '<div class="order-doc-grid">'
@@ -994,11 +1007,15 @@ class OrderAdmin(admin.ModelAdmin):
             '<a href="{}" target="_blank" class="order-doc-btn btn-bill" title="Счет на безналичную оплату">'
             '<i class="bi bi-wallet2"></i><span>Счет</span>'
             '</a>'
+            '<a href="{}" target="_blank" class="order-doc-btn btn-torg12" title="Оптовый договор поставки и Спецификация №1">'
+            '<i class="bi bi-file-earmark-ruled"></i><span>Договор</span>'
+            '</a>'
             '</div>',
             receipt_url,
             waybill_url,
             torg12_url,
             bill_url,
+            contract_url,
         )
     print_actions_buttons.short_description = "Печать документов"
 
@@ -1029,6 +1046,8 @@ class OrderAdmin(admin.ModelAdmin):
         waybill_url = reverse("shop:order_waybill", args=[obj.id])
         torg12_url = reverse("shop:order_torg12", args=[obj.id])
         bill_url = reverse("shop:order_bill", args=[obj.id])
+        contract_url = reverse("shop:order_contract", args=[obj.id])
+        contract_edit_url = reverse("shop:order_contract_edit", args=[obj.id])
 
         status_name = obj.get_status_display()
         pay_status = "Оплачен" if obj.is_paid else f"Ожидает оплаты ({obj.get_payment_method_display()})"
@@ -1084,13 +1103,19 @@ class OrderAdmin(admin.ModelAdmin):
                         <a href="{}" target="_blank" class="order-doc-btn btn-bill">
                             <i class="bi bi-cash-stack"></i><span>Счет на безналичную оплату</span>
                         </a>
+                        <a href="{}" target="_blank" class="order-doc-btn btn-torg12">
+                            <i class="bi bi-file-earmark-ruled"></i><span>Договор поставки</span>
+                        </a>
+                        <a href="{}" target="_blank" class="order-doc-btn btn-waybill">
+                            <i class="bi bi-pencil-square"></i><span>Редактор договора</span>
+                        </a>
                     </div>
                 </div>
             </div>
             ''',
             obj.id, status_name, pay_class, pay_status, client_type,
             client_name, obj.phone or "—", total_fmt, mark_safe(discount_html),
-            receipt_url, waybill_url, torg12_url, bill_url
+            receipt_url, waybill_url, torg12_url, bill_url, contract_url, contract_edit_url
         )
     document_links_preview.short_description = "Сводка заказа и печать документов"
 
@@ -1166,3 +1191,247 @@ class ReviewAdmin(admin.ModelAdmin):
         stars = "★" * obj.rating + "☆" * (5 - obj.rating)
         return format_html('<span style="color: #ff8400; font-size: 1.1rem;">{}</span>', stars)
     rating_stars.short_description = "Оценка"
+
+
+@admin.register(WholesaleContractTemplate)
+class WholesaleContractTemplateAdmin(RichTextAdminMixin, admin.ModelAdmin):
+    rich_text_fields = ("body_html", "specification_html")
+    list_display = ("name", "is_default", "is_active", "default_city", "default_valid_until", "updated_at")
+    list_editable = ("is_default", "is_active")
+    readonly_fields = ("placeholders_help", "created_at", "updated_at")
+    fieldsets = (
+        ("Параметры образца договора", {
+            "fields": (
+                "name",
+                ("is_default", "is_active"),
+                ("default_city", "default_valid_until"),
+                "default_shipment_address",
+            )
+        }),
+        ("Справка по переменным автоподстановки", {
+            "fields": ("placeholders_help",),
+            "description": "Скопируйте нужную переменную в текст договора — при формировании она автоматически заменится юридическими, финансовыми данными и таблицей товаров.",
+        }),
+        ("Текст договора поставки (Разделы 1–11)", {
+            "fields": ("body_html",),
+        }),
+        ("Текст Приложения №1 (Спецификация)", {
+            "fields": ("specification_html",),
+        }),
+        ("Служебные данные", {
+            "classes": ("collapse",),
+            "fields": (("created_at", "updated_at"),),
+        }),
+    )
+
+    def placeholders_help(self, obj):
+        rows = "".join(
+            f'<tr><td style="padding:4px 8px; border-bottom:1px solid #e2e8f0;"><code style="color:#2563eb; font-weight:700;">{code}</code></td>'
+            f'<td style="padding:4px 8px; border-bottom:1px solid #e2e8f0;">{desc}</td></tr>'
+            for code, desc in CONTRACT_PLACEHOLDERS
+        )
+        return mark_safe(
+            '<div style="max-height:260px; overflow-y:auto; border:1px solid #cbd5e1; border-radius:8px; background:#f8fafc;">'
+            '<table style="width:100%; border-collapse:collapse; font-size:12px;">'
+            f'{rows}</table></div>'
+        )
+    placeholders_help.short_description = "Доступные переменные"
+
+
+class WholesaleContractItemForm(forms.ModelForm):
+    class Meta:
+        model = WholesaleContractItem
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "title" in self.fields:
+            self.fields["title"].required = False
+
+    def clean(self):
+        cleaned_data = super().clean()
+        product = cleaned_data.get("product")
+        title = (cleaned_data.get("title") or "").strip()
+        price = cleaned_data.get("price")
+
+        if product:
+            if not title:
+                cleaned_data["title"] = f"{product.title} ({product.unit_weight})" if product.unit_weight else product.title
+            if price is None or price == Decimal("0.00"):
+                ws_price = product.wholesale_price_numeric or product.effective_price_numeric or product.price_numeric or 0
+                cleaned_data["price"] = Decimal(str(ws_price))
+        elif not title and not cleaned_data.get("DELETE"):
+            if cleaned_data.get("quantity") or cleaned_data.get("price"):
+                self.add_error("title", "Укажите наименование товара или выберите товар из каталога.")
+        return cleaned_data
+
+
+class WholesaleContractItemInline(admin.TabularInline):
+    model = WholesaleContractItem
+    form = WholesaleContractItemForm
+    extra = 1
+    fields = ("sort_order", "product", "title", "quantity", "unit", "price", "row_total_display")
+    readonly_fields = ("row_total_display",)
+    autocomplete_fields = ("product",)
+
+    def row_total_display(self, obj):
+        if obj.pk:
+            val = f"{obj.total:,.2f} ₽".replace(",", " ")
+            return format_html("<strong>{}</strong>", val)
+        return "0,00 ₽"
+    row_total_display.short_description = "Сумма"
+
+
+@admin.register(WholesaleContract)
+class WholesaleContractAdmin(RichTextAdminMixin, admin.ModelAdmin):
+    rich_text_fields = ("custom_body_html", "custom_specification_html")
+    change_form_template = "admin/shop/wholesalecontract/change_form.html"
+    inlines = [WholesaleContractItemInline]
+    list_display = (
+        "contract_number",
+        "contract_date",
+        "buyer_name",
+        "buyer_inn",
+        "order_link",
+        "items_count_display",
+        "total_amount_display",
+        "status",
+        "quick_actions",
+    )
+    list_display_links = ("contract_number", "buyer_name")
+    list_filter = ("status", "contract_date", "created_at")
+    search_fields = ("contract_number", "buyer_name", "buyer_inn", "buyer_phone", "order__id")
+    raw_id_fields = ("order", "buyer_user")
+    readonly_fields = ("access_token", "created_at", "updated_at", "quick_actions_panel")
+    actions = ["sync_items_from_linked_orders", "refresh_supplier_requisites"]
+
+    fieldsets = (
+        ("Быстрые действия", {
+            "fields": ("quick_actions_panel",),
+        }),
+        ("Основные реквизиты договора", {
+            "fields": (
+                ("contract_number", "contract_date", "status"),
+                ("city", "valid_until"),
+                ("specification_number", "shipment_address"),
+                ("template", "order", "buyer_user"),
+            )
+        }),
+        ("Покупатель: юридическая и финансовая информация", {
+            "fields": (
+                "buyer_name",
+                ("buyer_representative", "buyer_basis", "buyer_signatory"),
+                ("buyer_inn", "buyer_kpp", "buyer_ogrn"),
+                ("buyer_legal_address", "buyer_actual_address"),
+                ("buyer_bank_name", "buyer_bik"),
+                ("buyer_account_number", "buyer_corr_account"),
+                ("buyer_phone", "buyer_email"),
+            )
+        }),
+        ("Поставщик: юридическая и финансовая информация (авто из Настроек сайта)", {
+            "classes": ("collapse",),
+            "fields": (
+                ("supplier_full_name", "supplier_short_name"),
+                ("supplier_representative", "supplier_basis", "supplier_signatory"),
+                ("supplier_inn", "supplier_ogrn"),
+                ("supplier_legal_address", "supplier_actual_address"),
+                ("supplier_bank", "supplier_bik"),
+                ("supplier_account", "supplier_corr_account"),
+                "supplier_phone",
+            )
+        }),
+        ("Редактируемый текст договора и Приложения №1", {
+            "classes": ("collapse",),
+            "description": "Текст автоматически копируется из шаблона при создании и может редактироваться индивидуально для этого покупателя.",
+            "fields": ("custom_body_html", "custom_specification_html", "notes"),
+        }),
+        ("Служебная информация", {
+            "classes": ("collapse",),
+            "fields": ("access_token", ("created_at", "updated_at")),
+        }),
+    )
+
+    def order_link(self, obj):
+        if obj.order_id:
+            url = reverse("admin:shop_order_change", args=[obj.order_id])
+            return format_html('<a href="{}" style="font-weight:700;">Заказ #{}</a>', url, obj.order_id)
+        return "—"
+    order_link.short_description = "Заказ"
+
+    def items_count_display(self, obj):
+        return f"{obj.items.count()} поз."
+    items_count_display.short_description = "Спецификация"
+
+    def total_amount_display(self, obj):
+        val = f"{obj.calculate_total():,.2f} ₽".replace(",", " ")
+        return format_html("<strong>{}</strong>", val)
+    total_amount_display.short_description = "Сумма"
+
+    def quick_actions(self, obj):
+        edit_url = reverse("shop:contract_edit", args=[obj.id])
+        view_url = reverse("shop:contract_detail", args=[obj.id])
+        dl_url = reverse("shop:contract_download", args=[obj.id])
+        return format_html(
+            '<div style="display:flex; gap:5px; white-space:nowrap;">'
+            '<a href="{}" target="_blank" class="button" style="padding:3px 8px; font-size:11px;">Редактор</a>'
+            '<a href="{}" target="_blank" class="button" style="padding:3px 8px; font-size:11px;">Печать</a>'
+            '<a href="{}" class="button" style="padding:3px 8px; font-size:11px;">.doc</a>'
+            '</div>',
+            edit_url, view_url, dl_url,
+        )
+    quick_actions.short_description = "Документ"
+
+    def quick_actions_panel(self, obj):
+        if not obj.pk:
+            return "Сохраните договор, чтобы открыть интерактивный редактор, печать и скачивание Word (.doc)."
+        edit_url = reverse("shop:contract_edit", args=[obj.id])
+        view_url = reverse("shop:contract_detail", args=[obj.id])
+        dl_url = reverse("shop:contract_download", args=[obj.id])
+        token_url = reverse("shop:contract_token_detail", args=[obj.access_token])
+        return format_html(
+            '<div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">'
+            '<a href="{}" target="_blank" class="button" style="background:#059669; color:#fff; padding:7px 14px; border-radius:6px; font-weight:700;">✏️ Интерактивный редактор договора и товаров</a>'
+            '<a href="{}" target="_blank" class="button" style="background:#ff8400; color:#fff; padding:7px 14px; border-radius:6px; font-weight:700;">🖨️ Предпросмотр / Печать</a>'
+            '<a href="{}" class="button" style="background:#2563eb; color:#fff; padding:7px 14px; border-radius:6px; font-weight:700;">📄 Скачать Word (.doc)</a>'
+            '<a href="{}" target="_blank" style="font-size:12px; color:#2563eb;">Ссылка для покупателя (по токену)</a>'
+            '</div>',
+            edit_url, view_url, dl_url, token_url,
+        )
+    quick_actions_panel.short_description = "Управление документом"
+
+    @admin.action(description="🔄 Перенести товары из связанных заказов в спецификацию")
+    def sync_items_from_linked_orders(self, request, queryset):
+        synced = 0
+        for contract in queryset:
+            if contract.order_id:
+                contract.sync_items_from_order(replace=True)
+                synced += 1
+        self.message_user(request, f"Товары из заказов перенесены в спецификацию для {synced} договоров.")
+
+    @admin.action(description="🏢 Обновить реквизиты Поставщика из Настроек сайта")
+    def refresh_supplier_requisites(self, request, queryset):
+        count = 0
+        for contract in queryset:
+            contract.populate_from_settings(overwrite=True)
+            contract.save()
+            count += 1
+        self.message_user(request, f"Реквизиты Поставщика обновлены в {count} договорах.")
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        extra_context = extra_context or {}
+        products_data = {}
+        for p in Product.objects.all():
+            ws_price = p.wholesale_price_numeric or p.effective_price_numeric or p.price_numeric or 0
+            title_str = f"{p.title} ({p.unit_weight})" if p.unit_weight else p.title
+            unit_str = "кг" if ("кг" in (p.unit_weight or "").lower() and "0," not in (p.unit_weight or "")) else "шт."
+            products_data[str(p.id)] = {
+                "id": p.id,
+                "title": title_str,
+                "price": float(ws_price),
+                "price_formatted": f"{ws_price:.2f}",
+                "wholesale_price": float(p.wholesale_price_numeric or 0),
+                "retail_price": float(p.effective_price_numeric or p.price_numeric or 0),
+                "unit": unit_str,
+            }
+        extra_context["products_catalog_json"] = json.dumps(products_data, ensure_ascii=False)
+        return super().changeform_view(request, object_id, form_url, extra_context=extra_context)

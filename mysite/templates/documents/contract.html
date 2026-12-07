@@ -1,0 +1,177 @@
+{% extends "documents/base_doc.html" %}
+
+{% block doc_title %}Договор поставки № {{ contract.contract_number }} — «Сибсыр»{% endblock %}
+
+{% block extra_head %}
+<style>
+    .contract-sheet {
+        font-family: "Times New Roman", Times, Georgia, serif;
+        font-size: 11pt;
+        line-height: 1.38;
+        color: #000000;
+    }
+
+    .contract-sheet p {
+        margin: 0 0 7px 0;
+        text-align: justify;
+    }
+
+    .contract-sheet h4 {
+        font-size: 11.5pt;
+        font-weight: 700;
+        text-align: center;
+        margin: 14px 0 7px 0;
+    }
+
+    .contract-sheet ul {
+        margin: 4px 0 8px 22px;
+        padding-left: 12px;
+    }
+
+    .contract-sheet li {
+        margin-bottom: 4px;
+        text-align: justify;
+    }
+
+    .contract-sheet table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 10pt;
+    }
+
+    .contract-spec-divider {
+        margin: 34px 0 28px 0;
+        border-top: 2px dashed #cbd5e1;
+        position: relative;
+        text-align: center;
+    }
+
+    .contract-spec-divider span {
+        position: relative;
+        top: -11px;
+        background: #ffffff;
+        padding: 0 14px;
+        font-family: 'Inter', sans-serif;
+        font-size: 11px;
+        font-weight: 700;
+        color: #64748b;
+        text-transform: uppercase;
+        letter-spacing: 0.6px;
+    }
+
+    .btn-word {
+        background: linear-gradient(135deg, #2563eb, #1d4ed8);
+        color: #ffffff;
+        border: none;
+        padding: 9px 15px;
+        border-radius: 8px;
+        font-weight: 700;
+        font-size: 13px;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: all 0.2s ease;
+    }
+
+    .btn-word:hover {
+        background: linear-gradient(135deg, #1d4ed8, #1e40af);
+        transform: translateY(-1px);
+    }
+
+    .btn-edit-doc {
+        background: linear-gradient(135deg, #059669, #047857);
+        color: #ffffff;
+        border: none;
+        padding: 9px 15px;
+        border-radius: 8px;
+        font-weight: 700;
+        font-size: 13px;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: all 0.2s ease;
+    }
+
+    .btn-edit-doc:hover {
+        background: linear-gradient(135deg, #047857, #065f46);
+        transform: translateY(-1px);
+    }
+
+    .contract-status-strip {
+        max-width: 960px;
+        margin: 0 auto 14px auto;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 10px 18px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+        font-size: 12.5px;
+    }
+
+    @media print {
+        .contract-sheet {
+            font-size: 10pt !important;
+            line-height: 1.25 !important;
+        }
+        .contract-spec-divider {
+            display: none !important;
+        }
+        .contract-spec-page {
+            page-break-before: always;
+            break-before: page;
+        }
+        @page {
+            size: A4 portrait;
+            margin: 14mm 14mm 14mm 18mm;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block extra_toolbar_actions %}
+    {% if can_edit %}
+    <a href="{% url 'shop:contract_edit' contract_id=contract.id %}" class="btn-edit-doc" title="Редактировать текст договора, реквизиты и товары спецификации">
+        <i class="bi bi-pencil-square"></i> Редактировать
+    </a>
+    {% endif %}
+    <a href="{% url 'shop:contract_download' contract_id=contract.id %}{% if token %}?token={{ token }}{% endif %}" class="btn-word" title="Скачать редактируемый файл Microsoft Word (.doc)">
+        <i class="bi bi-file-earmark-word"></i> Скачать .doc
+    </a>
+{% endblock %}
+
+{% block content %}
+<div class="contract-status-strip no-print">
+    <div>
+        <strong>Договор поставки № {{ contract.contract_number }}</strong>
+        <span style="color: #64748b; margin-left: 8px;">Статус: <strong>{{ contract.get_status_display }}</strong></span>
+        {% if contract.order %}
+            <span style="color: #64748b; margin-left: 8px;">• Заказ #{{ contract.order.id }}</span>
+        {% endif %}
+    </div>
+    <div style="color: #475569;">
+        Позиций в спецификации: <strong>{{ contract.items.count }}</strong> • Итого: <strong>{{ contract_ctx.total_amount }} ₽</strong>
+    </div>
+</div>
+
+<div class="doc-wrapper">
+    <div class="contract-sheet">
+        <div class="contract-main-body">
+            {{ contract_body_html|safe }}
+        </div>
+
+        <div class="contract-spec-divider no-print">
+            <span>Конец основного договора — Начало Приложения №1 (новая страница при печати)</span>
+        </div>
+
+        <div class="contract-spec-page">
+            {{ contract_spec_html|safe }}
+        </div>
+    </div>
+</div>
+{% endblock %}

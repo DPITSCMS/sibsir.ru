@@ -126,6 +126,11 @@ def profile_view(request):
 
     recent_orders = orders[:5]
 
+    from shop.models import WholesaleContract
+    wholesale_contracts = WholesaleContract.objects.filter(
+        Q(buyer_user=request.user) | Q(order__user=request.user)
+    ).distinct().order_by("-created_at")[:10]
+
     return render(request, "accounts/profile.html", {
         "profile": profile,
         "orders_count": orders_count,
@@ -133,6 +138,7 @@ def profile_view(request):
         "active_orders_count": active_orders.count(),
         "completed_orders_count": completed_orders_count,
         "recent_orders": recent_orders,
+        "wholesale_contracts": wholesale_contracts,
     })
 
 

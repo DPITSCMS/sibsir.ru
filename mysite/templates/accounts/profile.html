@@ -418,6 +418,66 @@
                     {% endif %}
                 </div>
 
+                {% if profile.is_legal %}
+                <!-- Wholesale Contracts B2B Card -->
+                <div class="card border-0 shadow-sm rounded-4 p-4 mt-4 bg-white">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                        <div>
+                            <h5 class="fw-bold text-dark mb-1">
+                                <i class="bi bi-file-earmark-ruled text-primary me-1"></i>Оптовые договоры поставки и спецификации
+                            </h5>
+                            <p class="text-muted small mb-0">Формируйте, редактируйте и скачивайте договоры с вашими реквизитами и товарами из каталога</p>
+                        </div>
+                        <a href="{% url 'shop:contract_create' %}" class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold">
+                            <i class="bi bi-plus-lg me-1"></i>Новый договор поставки
+                        </a>
+                    </div>
+
+                    {% if wholesale_contracts %}
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0 small">
+                            <thead class="table-light text-muted">
+                                <tr>
+                                    <th>№ Договора</th>
+                                    <th>Дата</th>
+                                    <th>Заказ</th>
+                                    <th>Статус</th>
+                                    <th class="text-end">Действия</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for c in wholesale_contracts %}
+                                <tr>
+                                    <td class="fw-bold text-dark">№ {{ c.contract_number }}</td>
+                                    <td class="text-muted">{{ c.contract_date|date:"d.m.Y" }}</td>
+                                    <td>{% if c.order_id %}<a href="{% url 'accounts:order_detail' c.order_id %}" class="text-decoration-none">Заказ #{{ c.order_id }}</a>{% else %}—{% endif %}</td>
+                                    <td><span class="badge rounded-pill bg-secondary-subtle text-dark">{{ c.get_status_display }}</span></td>
+                                    <td class="text-end text-nowrap">
+                                        <a href="{% url 'shop:contract_detail' contract_id=c.id %}" target="_blank" class="btn btn-outline-secondary btn-sm rounded-pill px-2" title="Просмотр / Печать">
+                                            <i class="bi bi-printer"></i> Печать
+                                        </a>
+                                        {% if c.status == 'draft' %}
+                                        <a href="{% url 'shop:contract_edit' contract_id=c.id %}" class="btn btn-outline-success btn-sm rounded-pill px-2 ms-1" title="Редактировать договор и товары">
+                                            <i class="bi bi-pencil-square"></i> Редактировать
+                                        </a>
+                                        {% endif %}
+                                        <a href="{% url 'shop:contract_download' contract_id=c.id %}" class="btn btn-outline-primary btn-sm rounded-pill px-2 ms-1" title="Скачать Word (.doc)">
+                                            <i class="bi bi-file-earmark-word"></i> .doc
+                                        </a>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="text-muted small py-2">
+                        У вас пока нет созданных договоров поставки. Вы можете создать новый договор кнопкой выше или открыть договор на странице любого оформленного заказа.
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
+
             </div>
         </div>
     </div>

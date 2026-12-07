@@ -494,3 +494,220 @@ class PriceManagerCatalogTest(TestCase):
         self.product1.refresh_from_db()
         self.assertEqual(self.product1.price_numeric, 999)
 
+
+class WholesaleContractTest(TestCase):
+    def setUp(self):
+        from shop.models import WholesaleContractTemplate, WholesaleContract, WholesaleContractItem
+        self.WholesaleContractTemplate = WholesaleContractTemplate
+        self.WholesaleContract = WholesaleContract
+        self.WholesaleContractItem = WholesaleContractItem
+
+        self.site_settings = SiteSettings.get_solo()
+        self.site_settings.seller_full_name = "Индивидуальный предприниматель Нахшкарян Ашот Лерникович"
+        self.site_settings.seller_inn = "550306494105"
+        self.site_settings.seller_ogrn = "304550323600012"
+        self.site_settings.seller_bank = "Филиал «Центральный» Банка ВТБ (ПАО) г. Москва"
+        self.site_settings.seller_bik = "044525411"
+        self.site_settings.seller_account = "40802810812184213470"
+        self.site_settings.seller_corr_account = "30101810145250000411"
+        self.site_settings.save()
+
+        self.staff_user = User.objects.create_superuser("admin_contract", "admin@sibsir.ru", "pass12345")
+        self.buyer_user = User.objects.create_user("opt_buyer", "opt@example.ru", "pass12345")
+        self.buyer_user.profile.customer_type = "legal"
+        self.buyer_user.profile.company_name = "ООО «Сибирский Продукт»"
+        self.buyer_user.profile.inn = "5501234567"
+        self.buyer_user.profile.kpp = "550101001"
+        self.buyer_user.profile.ogrn = "1155543000111"
+        self.buyer_user.profile.legal_address = "644000, г. Омск, ул. Ленина, д. 10"
+        self.buyer_user.profile.bank_name = "ПАО Сбербанк"
+        self.buyer_user.profile.bik = "045209673"
+        self.buyer_user.profile.account_number = "40702810000000012345"
+        self.buyer_user.profile.corr_account = "30101810900000000673"
+        self.buyer_user.profile.director_representative = "директора Петрова Петра Петровича"
+        self.buyer_user.profile.acting_basis = "Устава"
+        self.buyer_user.profile.signatory_name = "П. П. Петров"
+        self.buyer_user.profile.phone = "+7 (913) 111-22-33"
+        self.buyer_user.profile.save()
+
+        self.other_user = User.objects.create_user("other_user", "other@example.ru", "pass12345")
+
+        self.category = Category.objects.create(name="Сыры", slug="syry-contract", is_active=True)
+        self.product1 = Product.objects.create(
+            category=self.category,
+            title="Сыр Сулугуни",
+            slug="suluguni-contract",
+            price_numeric=450,
+            wholesale_price_numeric=360,
+            unit_weight="1 кг",
+            is_active=True,
+        )
+        self.product2 = Product.objects.create(
+            category=self.category,
+            title="Масло сливочное ГОСТ",
+            slug="maslo-contract",
+            price_numeric=620,
+            wholesale_price_numeric=510,
+            unit_weight="0,5 кг",
+            is_active=True,
+        )
+
+        self.order = Order.objects.create(
+            user=self.buyer_user,
+            customer_type="legal",
+            name="Петров П.П.",
+            phone="+7 (913) 111-22-33",
+            email="opt@example.ru",
+            company_name="ООО «Сибирский Продукт»",
+            inn="5501234567",
+            kpp="550101001",
+            ogrn="1155543000111",
+            legal_address="644000, г. Омск, ул. Ленина, д. 10",
+            delivery_address="г. Омск, ул. 10 лет Октября, 50",
+            bank_name="ПАО Сбербанк",
+            bik="045209673",
+            account_number="40702810000000012345",
+            corr_account="30101810900000000673",
+            total_price=Decimal("3600.00"),
+        )
+        OrderItem.objects.create(
+            order=self.order,
+            product=self.product1,
+            title="Сыр Сулугуни",
+            unit="кг",
+            quantity=10,
+            price=Decimal("360.00"),
+        )
+
+    def test_auto_contract_from_order_and_rendering(self):
+        from shop.contract_service import render_contract_parts
+        contract = self.WholesaleContract.get_or_create_for_order(self.order)
+        self.assertEqual(contract.items.count(), 1)
+        self.assertEqual(contract.supplier_inn, "550306494105")
+        self.assertEqual(contract.buyer_name, "ООО «Сибирский Продукт»")
+        self.assertEqual(contract.buyer_inn, "5501234567")
+        self.assertEqual(contract.buyer_representative, "директора Петрова Петра Петровича")
+        self.assertEqual(contract.buyer_basis, "Устава")
+        self.assertEqual(contract.calculate_total(), Decimal("3600.00"))
+
+        body_html, spec_html, ctx = render_contract_parts(contract)
+        self.assertIn("Индивидуальный предприниматель Нахшкарян Ашот Лерникович", body_html)
+        self.assertIn("550306494105", body_html)
+        self.assertIn("40802810812184213470", body_html)
+        self.assertIn("ООО «Сибирский Продукт»", body_html)
+        self.assertIn("директора Петрова Петра Петровича", body_html)
+        self.assertIn("Сыр Сулугуни", spec_html)
+        self.assertIn("3 600,00", spec_html)
+        self.assertIn("Три тысячи шестьсот рублей", spec_html)
+
+    def test_order_contract_view_and_word_download(self):
+        # Unauthorized user gets 403
+        self.client.force_login(self.other_user)
+        resp = self.client.get(reverse("shop:order_contract", args=[self.order.id]))
+        self.assertEqual(resp.status_code, 403)
+
+        # Token access works
+        self.client.logout()
+        resp = self.client.get(reverse("shop:order_token_doc", args=[self.order.order_token, "contract"]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Договор поставки")
+        self.assertContains(resp, "Спецификация № 1")
+        self.assertContains(resp, "Сыр Сулугуни")
+
+        # Word .doc download
+        self.client.force_login(self.buyer_user)
+        dl = self.client.get(reverse("shop:order_contract_download", args=[self.order.id]))
+        self.assertEqual(dl.status_code, 200)
+        self.assertIn("application/msword", dl["Content-Type"])
+        content = dl.content.decode("utf-8")
+        self.assertIn("Филиал «Центральный» Банка ВТБ (ПАО)", content)
+        self.assertIn("ООО «Сибирский Продукт»", content)
+        self.assertIn("Сыр Сулугуни", content)
+
+    def test_contract_editor_manual_and_catalog_items_and_permissions(self):
+        contract = self.WholesaleContract.get_or_create_for_order(self.order)
+        edit_url = reverse("shop:contract_edit", args=[contract.id])
+
+        # Other user cannot edit
+        self.client.force_login(self.other_user)
+        self.assertEqual(self.client.get(edit_url).status_code, 403)
+
+        # Wholesale buyer can edit draft: add catalog item + manual item + buyer requisites
+        # Supplier requisites must NOT be overwritten by non-staff buyer
+        self.client.force_login(self.buyer_user)
+        resp = self.client.get(edit_url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Редактор договора поставки")
+
+        post_data = {
+            "action": "save",
+            "contract_number": "77/2026",
+            "contract_date": "2026-12-07",
+            "city": "г. Омск",
+            "valid_until": "« 31 » декабря 2027 года",
+            "specification_number": "2",
+            "shipment_address": "г. Омск, ул. Зелёная, д. 16",
+            "buyer_name": "ООО «Сибирский Продукт Плюс»",
+            "buyer_inn": "5501234567",
+            "buyer_basis": "Устава (ред. 2026)",
+            "supplier_inn": "999999999999",  # Should be ignored for non-staff!
+            "item_product_id[]": [str(self.product2.id), ""],
+            "item_title[]": ["Масло сливочное ГОСТ (0,5 кг)", "Тара транспортная возвратная"],
+            "item_quantity[]": ["5", "2"],
+            "item_unit[]": ["шт.", "уп."],
+            "item_price[]": ["510.00", "150.00"],
+        }
+        resp = self.client.post(edit_url, post_data)
+        self.assertEqual(resp.status_code, 302)
+
+        contract.refresh_from_db()
+        self.assertEqual(contract.contract_number, "77/2026")
+        self.assertEqual(contract.buyer_name, "ООО «Сибирский Продукт Плюс»")
+        self.assertEqual(contract.supplier_inn, "550306494105")  # Protected!
+        self.assertEqual(contract.items.count(), 2)
+        self.assertEqual(contract.calculate_total(), Decimal("2850.00"))
+
+        # Sync back from order automatically restores order items
+        resp = self.client.post(edit_url, {"action": "sync_order_items"})
+        self.assertEqual(resp.status_code, 302)
+        contract.refresh_from_db()
+        self.assertEqual(contract.items.count(), 1)
+        self.assertEqual(contract.calculate_total(), Decimal("3600.00"))
+
+        # Staff CAN edit supplier requisites and status
+        self.client.force_login(self.staff_user)
+        resp = self.client.post(edit_url, {
+            "action": "save",
+            "contract_number": "77/2026",
+            "status": "signed",
+            "supplier_phone": "43-35-36, 40-94-94, +7-900-000-00-00",
+            "item_product_id[]": [str(self.product1.id)],
+            "item_title[]": ["Сыр Сулугуни"],
+            "item_quantity[]": ["10"],
+            "item_unit[]": ["кг"],
+            "item_price[]": ["360.00"],
+        })
+        self.assertEqual(resp.status_code, 302)
+        contract.refresh_from_db()
+        self.assertEqual(contract.status, "signed")
+        self.assertIn("+7-900-000-00-00", contract.supplier_phone)
+
+        # Once signed, buyer can view but can no longer edit
+        self.client.force_login(self.buyer_user)
+        self.assertEqual(self.client.get(reverse("shop:contract_detail", args=[contract.id])).status_code, 200)
+        self.assertEqual(self.client.get(edit_url).status_code, 403)
+
+    def test_admin_change_form_passes_wholesale_catalog_and_recalc(self):
+        contract = self.WholesaleContract.get_or_create_for_order(self.order)
+        self.client.force_login(self.staff_user)
+        admin_url = reverse("admin:shop_wholesalecontract_change", args=[contract.id])
+        resp = self.client.get(admin_url)
+        self.assertEqual(resp.status_code, 200)
+        # Проверяем, что в админ-форму переданы оптовые цены для автоподстановки и скрипт перерасчета
+        self.assertContains(resp, "360.00")
+        self.assertContains(resp, "510.00")
+        self.assertContains(resp, "recalculateContractTotal")
+        self.assertContains(resp, "select2:select")
+
+
+

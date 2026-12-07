@@ -140,8 +140,11 @@ class SiteSettingsAdmin(RichTextAdminMixin, admin.ModelAdmin):
         }),
         ("Юридические и банковские реквизиты продавца", {
             "classes": ("tab-pane-requisites", "sib-settings-card"),
-            "description": "Официальные банковские и налоговые данные ИП/организации продавца. Они автоматически подставляются в счета на оплату, накладные ТОРГ-12 и акты приема-передачи.",
+            "description": "Официальные банковские и налоговые данные ИП/организации продавца. Они автоматически подставляются в договоры поставки, счета на оплату, накладные ТОРГ-12 и акты приема-передачи.",
             "fields": (
+                "seller_full_name",
+                ("seller_representative", "seller_basis"),
+                ("seller_legal_address", "seller_contract_phones"),
                 ("seller_inn", "seller_ogrn", "seller_okpo"),
                 ("seller_bank", "seller_bik"),
                 ("seller_account", "seller_corr_account"),

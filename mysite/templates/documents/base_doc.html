@@ -268,6 +268,7 @@
             <span class="brand-badge">{{ site_settings.brand_short_name|default:"Сибсыр" }}</span>
             {% endif %}
             <div>
+                {% if order %}
                 <strong style="font-size: 14px; color: #0f172a;">Заказ #{{ order.id }}</strong>
                 <span style="color: #64748b; font-size: 12px; margin-left: 8px;">
                     {% if order.is_legal %}
@@ -278,10 +279,18 @@
                         {{ order.name }}
                     {% endif %}
                 </span>
+                {% elif contract %}
+                <strong style="font-size: 14px; color: #0f172a;">Договор № {{ contract.contract_number }}</strong>
+                <span style="color: #64748b; font-size: 12px; margin-left: 8px;">
+                    <span style="background: #e0e7ff; color: #3730a3; padding: 2px 8px; border-radius: 4px; font-weight: 600;">Оптовый договор</span>
+                    {{ contract.buyer_name|default:"Покупатель не указан" }}
+                </span>
+                {% endif %}
             </div>
         </div>
 
         <!-- Document View Switcher -->
+        {% if order %}
         <div class="doc-switcher">
             <a href="{% url 'shop:order_receipt' order_id=order.id %}{% if token %}?token={{ token }}{% endif %}" class="{% if current_doc == 'receipt' %}active{% endif %}" title="Товарный / кассовый чек">
                 <i class="bi bi-receipt"></i> Товарный чек
@@ -295,21 +304,32 @@
             <a href="{% url 'shop:order_bill' order_id=order.id %}{% if token %}?token={{ token }}{% endif %}" class="{% if current_doc == 'bill' %}active{% endif %}" title="Счет на безналичную оплату">
                 <i class="bi bi-credit-card-2-front"></i> Счет на оплату
             </a>
+            <a href="{% url 'shop:order_contract' order_id=order.id %}{% if token %}?token={{ token }}{% endif %}" class="{% if current_doc == 'contract' %}active{% endif %}" title="Договор поставки товара и Спецификация №1">
+                <i class="bi bi-file-earmark-ruled"></i> Договор поставки
+            </a>
         </div>
+        {% endif %}
 
         <!-- Print & Back Actions -->
         <div class="doc-actions">
+            {% block extra_toolbar_actions %}{% endblock %}
             {% if request.user.is_staff %}
+                {% if order %}
                 <a href="/admin/shop/order/{{ order.id }}/change/" class="btn-back">
                     <i class="bi bi-sliders"></i> В админку
                 </a>
+                {% elif contract %}
+                <a href="/admin/shop/wholesalecontract/{{ contract.id }}/change/" class="btn-back">
+                    <i class="bi bi-sliders"></i> В админку
+                </a>
+                {% endif %}
             {% else %}
-                <a href="/" class="btn-back">
-                    <i class="bi bi-house"></i> На главную
+                <a href="{% url 'accounts:profile' %}" class="btn-back">
+                    <i class="bi bi-person-circle"></i> Кабинет
                 </a>
             {% endif %}
             <button onclick="window.print()" class="btn-print">
-                <i class="bi bi-printer-fill"></i> Распечатать документ
+                <i class="bi bi-printer-fill"></i> Распечатать
             </button>
         </div>
     </div>
