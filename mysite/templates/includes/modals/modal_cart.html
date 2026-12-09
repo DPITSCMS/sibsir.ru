@@ -88,6 +88,14 @@
                                 </div>
                                 <span id="cartTotalPrice" class="cart-total-price-val">0 ₽</span>
                             </div>
+                            <div class="mt-2 pt-2 border-top border-warning-subtle">
+                                <button type="button"
+                                        class="btn btn-outline-dark btn-sm w-100 rounded-pill py-2 fw-bold d-flex align-items-center justify-content-center gap-2"
+                                        onclick="openQuickOrderFromCart()">
+                                    <i class="bi bi-lightning-charge-fill text-warning"></i>
+                                    <span>Быстрый заказ (только ФИО и телефон)</span>
+                                </button>
+                            </div>
                         </div>
 
                         <form id="cartOrderForm" action="{% url 'main:create_order' %}" method="POST">

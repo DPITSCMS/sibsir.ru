@@ -40,6 +40,12 @@
                                 {% endif %}
                             </div>
                             <div class="d-flex align-items-center gap-1">
+                                <button type="button" class="btn btn-card-quick-icon"
+                                        onclick="openQuickOrder({ id: {{ rel.id }}, title: '{{ rel.title|escapejs }}', priceDisplay: '{{ rel.effective_price_display|escapejs }}', numPrice: {{ rel.effective_price_numeric|default:rel.price_numeric }}, img: '{{ rel.image_url|escapejs }}', weight: '{{ rel.unit_weight|default:''|escapejs }}', count: 1 })"
+                                        title="Быстрый заказ (ФИО и телефон)"
+                                        aria-label="Быстрый заказ">
+                                    <i class="bi bi-lightning-charge-fill"></i>
+                                </button>
                                 <button class="btn btn-card-cart" 
                                         onclick="addToCart('{{ rel.title|escapejs }}', '{{ rel.effective_price_display|escapejs }}', '{{ rel.image_url|escapejs }}', {{ rel.effective_price_numeric|default:rel.price_numeric }})"
                                         title="Добавить в корзину">

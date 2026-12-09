@@ -694,14 +694,53 @@ def search_view(request):
 
 
 import json
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from django.urls import reverse
 from shop.models import Category, Product, Order, OrderItem, Review, PromoCode
 
 
+@require_GET
+def quick_products_api(request):
+    """
+    Быстрый AJAX-список активных товаров каталога для выбора и добавления
+    в окно быстрого заказа (работает на любой странице сайта, включая кириллический поиск).
+    """
+    query = request.GET.get("q", "").strip()
+    words = [w.lower() for w in query.split() if w.strip()]
+
+    all_products = Product.objects.filter(is_active=True).select_related("category").order_by("order", "id")
+    items = []
+    for p in all_products:
+        cat_name = p.category.name if p.category else "Сибсыр"
+        if words:
+            searchable = f"{p.title} {cat_name} {p.fat_content or ''} {p.unit_weight or ''} {p.package_type or ''}".lower()
+            if not all(w in searchable for w in words):
+                continue
+        items.append({
+            "id": p.id,
+            "title": p.title,
+            "category": cat_name,
+            "price_display": p.effective_price_display,
+            "price_numeric": p.effective_price_numeric or p.price_numeric or 0,
+            "old_price_numeric": p.effective_old_price_numeric or 0,
+            "has_discount": bool(p.has_discount),
+            "unit_weight": p.unit_weight or "",
+            "image_url": p.image_url,
+        })
+
+    return JsonResponse({
+        "success": True,
+        "count": len(items),
+        "products": items,
+    })
+
+
 @require_POST
 def create_order(request):
-    customer_type = request.POST.get("customer_type", "individual").strip()
+    customer_type = request.POST.get("customer_type", "individual").strip() or "individual"
+    if customer_type not in ("individual", "legal"):
+        customer_type = "individual"
+    order_source = request.POST.get("order_source", "").strip()
     name = request.POST.get("name", "").strip()
     phone = request.POST.get("phone", "").strip()
     email = request.POST.get("email", "").strip()
@@ -718,7 +757,14 @@ def create_order(request):
 
     if not name or not phone:
         return JsonResponse(
-            {"success": False, "error": "Пожалуйста, укажите имя/контактное лицо и номер телефона."}, 
+            {"success": False, "error": "Пожалуйста, укажите ФИО и номер телефона."},
+            status=400
+        )
+
+    phone_digits = "".join(ch for ch in phone if ch.isdigit())
+    if len(phone_digits) < 5:
+        return JsonResponse(
+            {"success": False, "error": "Пожалуйста, укажите корректный номер телефона."},
             status=400
         )
 
@@ -730,10 +776,74 @@ def create_order(request):
         is_valid, err_msg = verify_captcha(captcha_key, captcha_answer)
         if not is_valid:
             return JsonResponse({
-                "success": False, 
+                "success": False,
                 "error": err_msg or "Неверный проверочный код с картинки."
             }, status=400)
 
+    # Предварительный разбор и валидация позиций заказа (cart_items_json)
+    cart_items_json = request.POST.get("cart_items_json", "").strip()
+    parsed_items = []
+    items_list_for_discount = []
+
+    if cart_items_json:
+        try:
+            items_data = json.loads(cart_items_json)
+            if isinstance(items_data, list):
+                for item in items_data:
+                    if not isinstance(item, dict):
+                        continue
+                    raw_title = str(item.get("title", "")).strip()
+                    raw_id = item.get("id")
+                    product_obj = None
+                    if raw_id is not None and str(raw_id).isdigit():
+                        product_obj = Product.objects.filter(id=int(raw_id), is_active=True).first()
+                    if not product_obj and raw_title:
+                        product_obj = Product.objects.filter(title__iexact=raw_title).first()
+
+                    title = raw_title or (product_obj.title if product_obj else "")
+                    if not title:
+                        continue
+
+                    try:
+                        count = int(item.get("count", 1))
+                    except (TypeError, ValueError):
+                        count = 1
+                    count = max(1, min(999, count))
+
+                    try:
+                        num_price = Decimal(str(item.get("numPrice", 0) or 0))
+                    except (InvalidOperation, TypeError, ValueError):
+                        num_price = Decimal("0.00")
+                    if num_price < 0:
+                        num_price = Decimal("0.00")
+
+                    if product_obj:
+                        catalog_price = product_obj.effective_price_numeric or product_obj.price_numeric or 0
+                        if catalog_price > 0 and (order_source == "quick_order" or num_price <= 0):
+                            num_price = Decimal(str(catalog_price))
+
+                    parsed_items.append({
+                        "product": product_obj,
+                        "title": title[:255],
+                        "quantity": count,
+                        "price": num_price,
+                    })
+                    items_list_for_discount.append({
+                        "title": title,
+                        "numPrice": float(num_price),
+                        "count": count,
+                    })
+        except Exception:
+            parsed_items = []
+
+    if order_source == "quick_order" and not parsed_items and not product_choice:
+        return JsonResponse(
+            {"success": False, "error": "Добавьте хотя бы один товар для оформления заказа."},
+            status=400
+        )
+
+    if parsed_items and not product_choice:
+        product_choice = "; ".join(f"{it['title']} x {it['quantity']} шт." for it in parsed_items)
 
     if customer_type == "legal" and not company_name:
         company_name = f"ИП / Организация {name}"
@@ -743,15 +853,15 @@ def create_order(request):
     order = Order.objects.create(
         user=current_user,
         customer_type=customer_type,
-        name=name,
-        phone=phone,
-        email=email,
-        company_name=company_name,
-        inn=inn,
-        kpp=kpp,
-        legal_address=legal_address,
-        delivery_address=delivery_address or comment,
-        product_choice=product_choice or "Продукция ТМ «Сибсыр»",
+        name=name[:150],
+        phone=phone[:50],
+        email=email[:100],
+        company_name=company_name[:200],
+        inn=inn[:20],
+        kpp=kpp[:20],
+        legal_address=legal_address[:255],
+        delivery_address=(delivery_address or comment)[:255],
+        product_choice=(product_choice or "Продукция ТМ «Сибсыр»")[:500],
         comment=comment,
         status="new"
     )
@@ -783,36 +893,20 @@ def create_order(request):
         except Exception:
             pass
 
-    # Попытка парсинга позиций из корзины (cart_items_json)
-    cart_items_json = request.POST.get("cart_items_json", "").strip()
+    # Создание позиций заказа (OrderItem)
     total_calculated = Decimal("0.00")
-    items_list_for_discount = []
-
-    if cart_items_json:
-        try:
-            items_data = json.loads(cart_items_json)
-            if isinstance(items_data, list):
-                items_list_for_discount = items_data
-                for item in items_data:
-                    title = item.get("title", "Товар")
-                    num_price = Decimal(str(item.get("numPrice", 0)))
-                    count = int(item.get("count", 1))
-                    
-                    product_obj = Product.objects.filter(title__iexact=title).first()
-                    if num_price <= 0 and product_obj and product_obj.price_numeric > 0:
-                        num_price = Decimal(product_obj.effective_price_numeric or product_obj.price_numeric)
-
-                    OrderItem.objects.create(
-                        order=order,
-                        product=product_obj,
-                        title=title,
-                        unit="шт.",
-                        quantity=count,
-                        price=num_price
-                    )
-                    total_calculated += num_price * count
-        except Exception as e:
-            pass
+    total_quantity = 0
+    for it in parsed_items:
+        OrderItem.objects.create(
+            order=order,
+            product=it["product"],
+            title=it["title"],
+            unit="шт.",
+            quantity=it["quantity"],
+            price=it["price"]
+        )
+        total_calculated += it["price"] * it["quantity"]
+        total_quantity += it["quantity"]
 
     # Расчет промокода и скидки
     discount_amount = Decimal("0.00")
@@ -857,6 +951,8 @@ def create_order(request):
         "discount_amount": float(order.discount_amount),
         "promocode_code": order.promocode_code,
         "total_price": float(order.total_price),
+        "items_count": len(parsed_items),
+        "total_quantity": total_quantity,
         "message": f"Спасибо, {client_display}! Заказ #{order.id} успешно принят. Наш менеджер свяжется с вами по номеру {order.phone} для подтверждения."
     })
 

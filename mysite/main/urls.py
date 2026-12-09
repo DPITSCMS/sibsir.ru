@@ -38,6 +38,7 @@ urlpatterns = [
     path('articles/<slug:slug>/', views.article_detail_view, name='article_detail'),
     path('search/', views.search_view, name='search'),
     path('api/search/', views.search_api, name='search_api'),
+    path('api/quick-products/', views.quick_products_api, name='quick_products_api'),
     path('order/create/', views.create_order, name='create_order'),
     path('callback/create/', views.create_callback, name='create_callback'),
     path('captcha/refresh/', views.captcha_refresh, name='captcha_refresh'),

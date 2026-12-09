@@ -32,8 +32,12 @@
             </div>
         </div>
 
-        <!-- Right: Cart & Back to Top -->
+        <!-- Right: Quick Order, Cart & Back to Top -->
         <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-dark fw-bold rounded-pill px-3 py-1 d-inline-flex align-items-center gap-1" onclick="openQuickOrder()" title="Быстрый заказ по ФИО и телефону">
+                <i class="bi bi-lightning-charge-fill text-warning"></i>
+                <span class="d-none d-md-inline">Быстрый заказ</span>
+            </button>
             <button type="button" class="btn btn-sm btn-warning text-dark fw-bold rounded-pill px-3 py-1 shadow-2xs d-inline-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#cartModal" title="Открыть корзину">
                 <i class="bi bi-cart3"></i>
                 <span class="d-none d-sm-inline">Корзина</span>

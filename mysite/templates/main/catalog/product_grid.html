@@ -143,65 +143,80 @@
                             </div>
                         {% endif %}
 
-                        <!-- Product Footer (Price, Stepper, Cart, Detail, Share) -->
+                        <!-- Product Footer (Price, Stepper, Cart, Quick Order, Detail, Share) -->
                         <div class="product-footer">
-                            <div class="product-price-row">
-                                <div>
-                                    <span class="small text-muted d-block" id="price_label_{{ prod.id }}" style="font-size: 0.72rem;">Розница:</span>
-                                    <span class="product-price-val {% if prod.has_discount %}text-danger{% endif %}" id="price_val_{{ prod.id }}">
-                                        {{ prod.effective_price_display }}
-                                    </span>
+                            <div class="product-price-col">
+                                <div class="product-price-row">
+                                    <div>
+                                        <span class="small text-muted d-block" id="price_label_{{ prod.id }}" style="font-size: 0.72rem;">Розница:</span>
+                                        <span class="product-price-val {% if prod.has_discount %}text-danger{% endif %}" id="price_val_{{ prod.id }}">
+                                            {{ prod.effective_price_display }}
+                                        </span>
+                                    </div>
+                                    {% if prod.has_discount and prod.effective_old_price_numeric > 0 %}
+                                        <div class="text-end" id="old_price_wrap_{{ prod.id }}">
+                                            <span class="small text-muted d-block" style="font-size: 0.72rem;">Без скидки:</span>
+                                            <span class="product-price-old" id="old_price_val_{{ prod.id }}">{{ prod.effective_old_price_numeric }} ₽</span>
+                                        </div>
+                                    {% endif %}
                                 </div>
-                                {% if prod.has_discount and prod.effective_old_price_numeric > 0 %}
-                                    <div class="text-end" id="old_price_wrap_{{ prod.id }}">
-                                        <span class="small text-muted d-block" style="font-size: 0.72rem;">Без скидки:</span>
-                                        <span class="product-price-old" id="old_price_val_{{ prod.id }}">{{ prod.effective_old_price_numeric }} ₽</span>
+
+                                {% if prod.effective_wholesale_price_display %}
+                                    <div class="product-wholesale-badge-wrap">
+                                        <span class="product-wholesale-badge" title="Оптовая цена при объеме {{ prod.wholesale_min_qty|default:'оптом' }}">
+                                            <i class="bi bi-box-seam text-success"></i>
+                                            <span>Опт: <strong>{{ prod.effective_wholesale_price_display }}</strong></span>
+                                            {% if prod.wholesale_min_qty %}<span class="wholesale-condition">({{ prod.wholesale_min_qty }})</span>{% endif %}
+                                        </span>
                                     </div>
                                 {% endif %}
                             </div>
 
-                            {% if prod.effective_wholesale_price_display %}
-                                <div class="product-wholesale-badge-wrap">
-                                    <span class="product-wholesale-badge" title="Оптовая цена при объеме {{ prod.wholesale_min_qty|default:'оптом' }}">
-                                        <i class="bi bi-box-seam text-success"></i>
-                                        <span>Опт: <strong>{{ prod.effective_wholesale_price_display }}</strong></span>
-                                        {% if prod.wholesale_min_qty %}<span class="wholesale-condition">({{ prod.wholesale_min_qty }})</span>{% endif %}
-                                    </span>
+                            <div class="product-footer-actions">
+                                <div class="product-actions-bar">
+                                    <!-- Quantity Stepper with Live Calculation -->
+                                    <div class="card-qty-stepper" id="stepper_{{ prod.id }}">
+                                        <button type="button" class="card-qty-btn" onclick="stepCardQty({{ prod.id }}, -1)" aria-label="Уменьшить">-</button>
+                                        <input type="number" min="1" max="999" class="card-qty-input" id="qty_input_{{ prod.id }}" value="1" oninput="stepCardQty({{ prod.id }}, 0)" onchange="stepCardQty({{ prod.id }}, 0)" style="-moz-appearance: textfield;" title="Количество">
+                                        <button type="button" class="card-qty-btn" onclick="stepCardQty({{ prod.id }}, 1)" aria-label="Увеличить">+</button>
+                                    </div>
+
+                                    <!-- Add to Cart Button -->
+                                    <button type="button" 
+                                            class="btn-card-buy-custom" 
+                                            id="cart_btn_{{ prod.id }}"
+                                            onclick="addCardProductToCart({{ prod.id }})"
+                                            title="Добавить в корзину">
+                                        <i class="bi bi-cart-plus"></i>
+                                        <span class="btn-text">В корзину</span>
+                                    </button>
+
+                                    <!-- Share Button -->
+                                    <button type="button" 
+                                            class="btn-card-icon-action" 
+                                            onclick="openShareModal('{{ prod.title|escapejs }}', '{% url 'main:product_detail' slug=prod.slug %}', '{{ prod.description|default:prod.full_description|truncatewords:15|escapejs }}')"
+                                            title="Поделиться товаром">
+                                        <i class="bi bi-share"></i>
+                                    </button>
+
+                                    <!-- Detail Page Link Button -->
+                                    <a href="{% url 'main:product_detail' slug=prod.slug %}" 
+                                       class="btn-card-icon-action" 
+                                       title="Перейти к подробному описанию">
+                                        <i class="bi bi-chevron-right"></i>
+                                    </a>
                                 </div>
-                            {% endif %}
 
-                            <div class="product-actions-bar">
-                                <!-- Quantity Stepper with Live Calculation -->
-                                <div class="card-qty-stepper" id="stepper_{{ prod.id }}">
-                                    <button type="button" class="card-qty-btn" onclick="stepCardQty({{ prod.id }}, -1)" aria-label="Уменьшить">-</button>
-                                    <input type="number" min="1" max="999" class="card-qty-input" id="qty_input_{{ prod.id }}" value="1" oninput="stepCardQty({{ prod.id }}, 0)" onchange="stepCardQty({{ prod.id }}, 0)" style="-moz-appearance: textfield;" title="Количество">
-                                    <button type="button" class="card-qty-btn" onclick="stepCardQty({{ prod.id }}, 1)" aria-label="Увеличить">+</button>
-                                </div>
-
-                                <!-- Add to Cart Button -->
-                                <button type="button" 
-                                        class="btn-card-buy-custom" 
-                                        id="cart_btn_{{ prod.id }}"
-                                        onclick="addCardProductToCart({{ prod.id }})"
-                                        title="Добавить в корзину">
-                                    <i class="bi bi-cart-plus"></i>
-                                    <span class="btn-text">В корзину</span>
+                                <!-- Adaptive Quick Order Button (2 fields: ФИО & Номер телефона) -->
+                                <button type="button"
+                                        class="btn-card-quick-order"
+                                        id="quick_order_btn_{{ prod.id }}"
+                                        onclick="openCatalogQuickOrder({{ prod.id }})"
+                                        title="Быстрый заказ: всего 2 поля (ФИО и телефон)">
+                                    <i class="bi bi-lightning-charge-fill"></i>
+                                    <span class="qo-btn-label">Быстрый заказ</span>
+                                    <span class="qo-btn-meta d-none" id="qo_meta_{{ prod.id }}"></span>
                                 </button>
-
-                                <!-- Share Button -->
-                                <button type="button" 
-                                        class="btn-card-icon-action" 
-                                        onclick="openShareModal('{{ prod.title|escapejs }}', '{% url 'main:product_detail' slug=prod.slug %}', '{{ prod.description|default:prod.full_description|truncatewords:15|escapejs }}')"
-                                        title="Поделиться товаром">
-                                    <i class="bi bi-share"></i>
-                                </button>
-
-                                <!-- Detail Page Link Button -->
-                                <a href="{% url 'main:product_detail' slug=prod.slug %}" 
-                                   class="btn-card-icon-action" 
-                                   title="Перейти к подробному описанию">
-                                    <i class="bi bi-chevron-right"></i>
-                                </a>
                             </div>
                         </div>
                     </div>

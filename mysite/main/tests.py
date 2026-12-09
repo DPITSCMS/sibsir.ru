@@ -379,3 +379,210 @@ class ErrorPagesAndRedirectsTest(TestCase):
         self.assertEqual(res_evil.headers["Location"], "/")
 
 
+class QuickOrderCatalogTest(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.cat = Category.objects.create(name="Рассольные сыры", slug="quick-order-cat", is_active=True)
+        self.p1 = Product.objects.create(
+            category=self.cat,
+            title="Сыр Сулугуни классический",
+            slug="quick-suluguni",
+            price_display="450 ₽",
+            price_numeric=450,
+            unit_weight="0,5 кг",
+            is_active=True,
+            order=1,
+        )
+        self.p2 = Product.objects.create(
+            category=self.cat,
+            title="Сыр Адыгейский свежий",
+            slug="quick-adygeisky",
+            price_display="300 ₽",
+            price_numeric=300,
+            unit_weight="0,4 кг",
+            is_active=True,
+            order=2,
+        )
+        self.p_inactive = Product.objects.create(
+            category=self.cat,
+            title="Скрытый сыр",
+            slug="quick-hidden",
+            price_display="999 ₽",
+            price_numeric=999,
+            is_active=False,
+            order=3,
+        )
+
+    def test_catalog_renders_adaptive_quick_order_button_and_two_field_modal(self):
+        import re
+
+        res = self.client.get(reverse("main:catalog"), HTTP_HOST="127.0.0.1")
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode("utf-8")
+
+        # Адаптивная кнопка быстрого заказа на карточке каталога
+        self.assertIn("btn-card-quick-order", html)
+        self.assertIn(f"openCatalogQuickOrder({self.p1.id})", html)
+        self.assertIn("Быстрый заказ", html)
+
+        # Модальное окно и элементы управления товарами и их количеством
+        self.assertIn('id="quickOrderModal"', html)
+        self.assertIn('id="quickOrderItemsList"', html)
+        self.assertIn('id="qoTogglePickerBtn"', html)
+        self.assertIn('id="qoProductPickerWrap"', html)
+        self.assertIn('id="quickOrderTotalBar"', html)
+
+        # Проверяем, что в форме быстрого заказа ровно 2 контактных поля: ФИО и Номер телефона
+        form_match = re.search(r'<form[^>]*id="quickOrderForm"[^>]*>(.*?)</form>', html, re.S)
+        self.assertIsNotNone(form_match)
+        form_html = form_match.group(1)
+        self.assertIn('id="quickOrderNameInput"', form_html)
+        self.assertIn('name="name"', form_html)
+        self.assertIn("ФИО", form_html)
+        self.assertIn('id="quickOrderPhoneInput"', form_html)
+        self.assertIn('name="phone"', form_html)
+        self.assertIn("Номер телефона", form_html)
+
+        # Лишних полей (email, комментарий, юрлицо/ИНН) в форме быстрого заказа быть не должно
+        self.assertNotIn('name="email"', form_html)
+        self.assertNotIn('name="comment"', form_html)
+        self.assertNotIn('name="company_name"', form_html)
+        self.assertNotIn('name="inn"', form_html)
+
+    def test_quick_products_api_lists_and_filters_active_products(self):
+        url = reverse("main:quick_products_api")
+        res = self.client.get(url, HTTP_HOST="127.0.0.1")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertTrue(data["success"])
+        self.assertEqual(data["count"], 2)
+        titles = [p["title"] for p in data["products"]]
+        self.assertIn("Сыр Сулугуни классический", titles)
+        self.assertIn("Сыр Адыгейский свежий", titles)
+        self.assertNotIn("Скрытый сыр", titles)
+
+        # Кириллический регистронезависимый поиск
+        res_q = self.client.get(url, {"q": "сулугуни"}, HTTP_HOST="127.0.0.1")
+        self.assertEqual(res_q.status_code, 200)
+        data_q = res_q.json()
+        self.assertEqual(data_q["count"], 1)
+        self.assertEqual(data_q["products"][0]["id"], self.p1.id)
+
+    def test_quick_order_single_and_multiple_products_with_quantities(self):
+        import json
+        from decimal import Decimal
+        from shop.models import Order
+
+        settings_obj = SiteSettings.get_solo()
+        settings_obj.captcha_enabled = False
+        settings_obj.save()
+
+        # 1. Один товар с количеством 3 шт.
+        res1 = self.client.post(
+            reverse("main:create_order"),
+            {
+                "order_source": "quick_order",
+                "customer_type": "individual",
+                "name": "Иванов Иван Иванович",
+                "phone": "+7 (913) 111-22-33",
+                "cart_items_json": json.dumps([
+                    {"id": self.p1.id, "title": self.p1.title, "numPrice": 450, "count": 3}
+                ]),
+            },
+            HTTP_HOST="127.0.0.1",
+        )
+        self.assertEqual(res1.status_code, 200)
+        data1 = res1.json()
+        self.assertTrue(data1["success"])
+        self.assertEqual(data1["items_count"], 1)
+        self.assertEqual(data1["total_quantity"], 3)
+        self.assertEqual(data1["total_price"], 1350.0)
+
+        order1 = Order.objects.get(id=data1["order_id"])
+        self.assertEqual(order1.name, "Иванов Иван Иванович")
+        self.assertEqual(order1.phone, "+7 (913) 111-22-33")
+        self.assertEqual(order1.total_price, Decimal("1350.00"))
+        self.assertIn("x 3 шт.", order1.product_choice)
+        self.assertEqual(order1.items.count(), 1)
+        item1 = order1.items.first()
+        self.assertEqual(item1.product_id, self.p1.id)
+        self.assertEqual(item1.quantity, 3)
+        self.assertEqual(item1.price, Decimal("450.00"))
+
+        # 2. Несколько товаров с разным количеством и серверной проверкой цены каталога
+        res2 = self.client.post(
+            reverse("main:create_order"),
+            {
+                "order_source": "quick_order",
+                "customer_type": "individual",
+                "name": "Петрова Анна Сергеевна",
+                "phone": "+7 (900) 555-66-77",
+                "cart_items_json": json.dumps([
+                    {"id": self.p1.id, "title": self.p1.title, "numPrice": 1, "count": 2},
+                    {"id": self.p2.id, "title": self.p2.title, "numPrice": 1, "count": 4},
+                ]),
+            },
+            HTTP_HOST="127.0.0.1",
+        )
+        self.assertEqual(res2.status_code, 200)
+        data2 = res2.json()
+        self.assertTrue(data2["success"])
+        self.assertEqual(data2["items_count"], 2)
+        self.assertEqual(data2["total_quantity"], 6)
+        self.assertEqual(data2["total_price"], 2100.0)  # 2*450 + 4*300
+
+        order2 = Order.objects.get(id=data2["order_id"])
+        self.assertEqual(order2.items.count(), 2)
+        self.assertEqual(order2.total_price, Decimal("2100.00"))
+
+    def test_quick_order_validation_errors(self):
+        import json
+
+        settings_obj = SiteSettings.get_solo()
+        settings_obj.captcha_enabled = False
+        settings_obj.save()
+
+        # Пустые ФИО/телефон
+        res_missing = self.client.post(
+            reverse("main:create_order"),
+            {
+                "order_source": "quick_order",
+                "name": "",
+                "phone": "+7 (913) 111-22-33",
+                "cart_items_json": json.dumps([{"id": self.p1.id, "title": self.p1.title, "count": 1}]),
+            },
+            HTTP_HOST="127.0.0.1",
+        )
+        self.assertEqual(res_missing.status_code, 400)
+        self.assertFalse(res_missing.json()["success"])
+
+        # Некорректный телефон
+        res_bad_phone = self.client.post(
+            reverse("main:create_order"),
+            {
+                "order_source": "quick_order",
+                "name": "Иванов Иван",
+                "phone": "---",
+                "cart_items_json": json.dumps([{"id": self.p1.id, "title": self.p1.title, "count": 1}]),
+            },
+            HTTP_HOST="127.0.0.1",
+        )
+        self.assertEqual(res_bad_phone.status_code, 400)
+        self.assertFalse(res_bad_phone.json()["success"])
+
+        # Пустой список товаров для быстрого заказа
+        res_empty_items = self.client.post(
+            reverse("main:create_order"),
+            {
+                "order_source": "quick_order",
+                "name": "Иванов Иван",
+                "phone": "+7 (913) 111-22-33",
+                "cart_items_json": "[]",
+            },
+            HTTP_HOST="127.0.0.1",
+        )
+        self.assertEqual(res_empty_items.status_code, 400)
+        self.assertFalse(res_empty_items.json()["success"])
+
+
+

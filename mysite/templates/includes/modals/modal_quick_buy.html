@@ -1,73 +1,145 @@
 {% load captcha_tags %}
-    <!-- MODAL 1: QUICK BUY PRODUCT -->
-    <div class="modal fade" id="quickOrderModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-fullscreen-sm-down">
+    <!-- MODAL 1: QUICK ORDER (2 FIELDS: ФИО + ТЕЛЕФОН, AUTO-ADDED ITEMS & QTY CONTROLS) -->
+    <div class="modal fade quick-order-modal" id="quickOrderModal" tabindex="-1" aria-labelledby="quickOrderModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
             <div class="modal-content modal-content-sib">
-                <div class="modal-header modal-header-sib">
-                    <div>
-                        <h5 class="modal-title fw-bold" id="quickOrderModalTitle">Оформить заказ в 1 клик</h5>
-                        <p class="small text-secondary mb-0">Менеджер свяжется с вами для подтверждения заказа и деталей отгрузки</p>
+                <div class="modal-header modal-header-sib py-3 px-3 px-md-4">
+                    <div class="d-flex align-items-center gap-2 me-2">
+                        <div class="qo-header-icon-box">
+                            <i class="bi bi-lightning-charge-fill"></i>
+                        </div>
+                        <div>
+                            <h5 class="modal-title fw-bold mb-0" id="quickOrderModalTitle">Быстрый заказ</h5>
+                            <p class="small text-secondary mb-0" id="quickOrderHeaderSubtitle">Всего 2 поля — менеджер перезвонит для подтверждения</p>
+                        </div>
                     </div>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Закрыть"></button>
                 </div>
-                <div class="modal-body modal-body-sib">
+
+                <div class="modal-body modal-body-sib p-3 p-md-4">
+                    <!-- 1. AUTO-ADDED PRODUCTS & QUANTITY MANAGEMENT -->
+                    <div class="qo-items-section mb-3" id="quickOrderItemsSection">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-2 flex-wrap">
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="small fw-bold text-dark">
+                                    <i class="bi bi-bag-check-fill text-warning me-1"></i>Ваш заказ
+                                </span>
+                                <span class="badge rounded-pill qo-count-pill" id="quickOrderCountBadge">0 шт.</span>
+                            </div>
+                            <button type="button"
+                                    class="btn btn-sm qo-add-more-btn"
+                                    id="qoTogglePickerBtn"
+                                    onclick="toggleQuickOrderPicker()"
+                                    aria-expanded="false"
+                                    aria-controls="qoProductPickerWrap">
+                                <i class="bi bi-plus-lg me-1"></i><span>Добавить товар</span>
+                            </button>
+                        </div>
+
+                        <!-- Inline Searchable Catalog Product Picker -->
+                        <div id="qoProductPickerWrap" class="qo-picker-box d-none mb-2">
+                            <div class="qo-picker-search-row">
+                                <i class="bi bi-search text-warning"></i>
+                                <input type="text"
+                                       id="qoProductSearchInput"
+                                       class="qo-picker-search-input"
+                                       placeholder="Поиск по каталогу (сыр, масло, айран)..."
+                                       autocomplete="off"
+                                       oninput="filterQuickOrderPicker(this.value)">
+                                <button type="button"
+                                        class="qo-picker-close-btn"
+                                        onclick="toggleQuickOrderPicker(false)"
+                                        title="Скрыть подбор товаров"
+                                        aria-label="Скрыть подбор товаров">
+                                    <i class="bi bi-x-lg"></i>
+                                </button>
+                            </div>
+                            <div id="qoProductPickerList" class="qo-picker-list">
+                                <!-- Populated dynamically by JS -->
+                            </div>
+                        </div>
+
+                        <!-- Optional 1-click Cart Merge Notice -->
+                        <div id="qoCartSyncBanner" class="qo-cart-sync-banner d-none mb-2">
+                            <div class="d-flex align-items-center gap-2 small">
+                                <i class="bi bi-cart3 text-warning"></i>
+                                <span id="qoCartSyncText">В корзине есть ещё товары</span>
+                            </div>
+                            <button type="button" class="btn btn-sm qo-cart-sync-btn" onclick="mergeCartIntoQuickOrder()">
+                                Добавить все
+                            </button>
+                        </div>
+
+                        <!-- Selected Products List with Qty Steppers -->
+                        <div id="quickOrderItemsList" class="qo-items-list">
+                            <!-- Populated dynamically by JS -->
+                        </div>
+
+                        <!-- Empty State (if all items removed) -->
+                        <div id="quickOrderEmptyState" class="qo-empty-state d-none">
+                            <i class="bi bi-basket2 text-warning fs-4 d-block mb-1"></i>
+                            <div class="small fw-semibold text-dark mb-2">Добавьте товар из каталога для быстрого заказа</div>
+                            <button type="button" class="btn btn-sm btn-sib-orange rounded-pill px-3 py-1" onclick="toggleQuickOrderPicker(true)">
+                                <i class="bi bi-plus-circle me-1"></i>Выбрать товар
+                            </button>
+                        </div>
+
+                        <!-- Live Summary Total Bar -->
+                        <div id="quickOrderTotalBar" class="qo-summary-bar mt-2 d-none">
+                            <div>
+                                <span class="small text-muted d-block" id="quickOrderTotalLabel">Итого (1 шт.):</span>
+                            </div>
+                            <span class="qo-summary-total-val" id="quickOrderTotalVal">0 ₽</span>
+                        </div>
+                    </div>
+
+                    <!-- 2. SIMPLE 2-FIELD FORM: ФИО + НОМЕР ТЕЛЕФОНА -->
                     <form id="quickOrderForm" action="{% url 'main:create_order' %}" method="POST">
                         {% csrf_token %}
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-muted">Выбранная продукция</label>
-                            <input type="text" id="quickOrderProduct" name="product_choice" class="form-control rounded-pill px-3" readonly style="background-color: #f8fafc; font-weight: 600;">
-                        </div>
+                        <input type="hidden" name="customer_type" value="individual">
+                        <input type="hidden" name="order_source" value="quick_order">
+                        <input type="hidden" id="quickOrderProduct" name="product_choice" value="">
+                        <input type="hidden" id="quickOrderItemsJsonHidden" name="cart_items_json" value="[]">
 
-                        <!-- Customer Type Toggle -->
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-muted">Тип покупателя</label>
-                            <div class="btn-group w-100" role="group">
-                                <input type="radio" class="btn-check" name="customer_type" id="quickCustTypeIndiv" value="individual" checked onchange="toggleQuickLegalFields(false)">
-                                <label class="btn btn-outline-secondary rounded-start-pill py-2 small fw-bold" for="quickCustTypeIndiv">
-                                    <i class="bi bi-person me-1"></i>Обычный покупатель
-                                </label>
-                                <input type="radio" class="btn-check" name="customer_type" id="quickCustTypeLegal" value="legal" onchange="toggleQuickLegalFields(true)">
-                                <label class="btn btn-outline-secondary rounded-end-pill py-2 small fw-bold" for="quickCustTypeLegal">
-                                    <i class="bi bi-building me-1"></i>Юр. лицо / ИП
-                                </label>
-                            </div>
-                        </div>
+                        <div id="quickOrderErrorAlert" class="alert alert-danger py-2 px-3 small rounded-3 mb-3 d-none" role="alert"></div>
 
-                        <!-- Legal Entity Fields (Hidden by default) -->
-                        <div id="quickLegalFields" class="d-none mb-3 p-3 rounded-4" style="background: #f8fafc; border: 1px solid #e2e8f0;">
-                            <div class="mb-2">
-                                <label class="form-label small fw-bold text-muted">Наименование компании / ИП *</label>
-                                <input type="text" name="company_name" class="form-control rounded-pill px-3" placeholder="ООО «Сырная Лавка» или ИП Смирнов">
-                            </div>
-                            <div>
-                                <label class="form-label small fw-bold text-muted">ИНН *</label>
-                                <input type="text" name="inn" class="form-control rounded-pill px-3" placeholder="10 или 12 цифр">
-                            </div>
+                        <div class="mb-3">
+                            <label for="quickOrderNameInput" class="form-label small fw-bold text-dark mb-1">
+                                <i class="bi bi-person-fill text-warning me-1"></i>ФИО <span class="text-danger">*</span>
+                            </label>
+                            <input type="text"
+                                   id="quickOrderNameInput"
+                                   name="name"
+                                   class="form-control qo-input rounded-pill px-3"
+                                   placeholder="Иванов Иван Иванович"
+                                   autocomplete="name"
+                                   value="{% if request.user.is_authenticated %}{{ request.user.profile.contact_person|default:request.user.profile.display_name }}{% endif %}"
+                                   required>
                         </div>
 
                         <div class="mb-3">
-                            <label class="form-label small fw-bold text-muted">Контактное лицо (ФИО) *</label>
-                            <input type="text" name="name" class="form-control rounded-pill px-3" placeholder="Иван Иванович" required>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-muted">Контактный телефон *</label>
-                            <input type="tel" name="phone" class="form-control rounded-pill px-3" placeholder="+7 (___) ___-__-__" required>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-muted">E-mail (для накладной / счета / чека)</label>
-                            <input type="email" name="email" class="form-control rounded-pill px-3" placeholder="client@mail.ru">
-                        </div>
-                        <div class="mb-4">
-                            <label class="form-label small fw-bold text-muted">Комментарий (адрес доставки, пожелания)</label>
-                            <textarea name="comment" class="form-control rounded-4 px-3" rows="2" placeholder="Например: доставка в Омске или самовывоз..."></textarea>
+                            <label for="quickOrderPhoneInput" class="form-label small fw-bold text-dark mb-1">
+                                <i class="bi bi-telephone-fill text-warning me-1"></i>Номер телефона <span class="text-danger">*</span>
+                            </label>
+                            <input type="tel"
+                                   id="quickOrderPhoneInput"
+                                   name="phone"
+                                   class="form-control qo-input rounded-pill px-3"
+                                   placeholder="+7 (___) ___-__-__"
+                                   autocomplete="tel"
+                                   inputmode="tel"
+                                   value="{% if request.user.is_authenticated %}{{ request.user.profile.phone|default:'' }}{% endif %}"
+                                   required>
                         </div>
 
                         {% render_captcha 'order' %}
 
-                        <button type="submit" class="btn btn-sib-orange w-100 py-3">
-                            <span>Подтвердить заказ</span> <i class="bi bi-arrow-right ms-1"></i>
+                        <button type="submit" class="btn btn-sib-orange w-100 py-3 fw-bold shadow-sm qo-submit-btn" id="quickOrderSubmitBtn">
+                            <i class="bi bi-lightning-charge-fill me-1"></i>
+                            <span id="quickOrderSubmitText">Оформить быстрый заказ</span>
                         </button>
-                        <div class="text-center text-muted small mt-2" style="font-size: 0.75rem;">
+
+                        <div class="text-center text-muted small mt-2" style="font-size: 0.74rem; line-height: 1.35;">
                             Нажимая кнопку, вы соглашаетесь с <a href="{% url 'main:company_consent' %}" target="_blank" class="text-decoration-underline text-muted">Политикой конфиденциальности</a> и даете <a href="{% url 'main:company_soglasie' %}" target="_blank" class="text-decoration-underline text-muted">согласие на обработку данных</a>
                         </div>
                     </form>
@@ -75,4 +147,3 @@
             </div>
         </div>
     </div>
-

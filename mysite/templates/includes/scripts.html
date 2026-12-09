@@ -348,11 +348,542 @@
             toast.show();
         }
 
-        // --- QUICK BUY POPUP ---
-        function openQuickOrder(productTitle, price) {
-            document.getElementById('quickOrderProduct').value = `${productTitle} (${price})`;
-            const modal = new bootstrap.Modal(document.getElementById('quickOrderModal'));
-            modal.show();
+        // --- QUICK ORDER ENGINE (AUTO-ADDED ITEMS, QTY MANAGEMENT, 2 FIELDS) ---
+        let quickOrderItems = [];
+        let quickCatalogCache = null;
+        let quickOrderMergedCart = false;
+
+        function escapeQoHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function parseNumericPriceValue(val) {
+            if (typeof val === 'number' && !isNaN(val)) return Math.max(0, val);
+            const cleaned = String(val || '').replace(/\s+/g, '').replace(',', '.');
+            const match = cleaned.match(/\d+(\.\d+)?/);
+            return match ? parseFloat(match[0]) : 0;
+        }
+
+        function normalizeQuickOrderProduct(prod) {
+            if (!prod || typeof prod !== 'object') return null;
+            const title = String(prod.title || '').trim();
+            if (!title) return null;
+            const numPrice = parseNumericPriceValue(
+                prod.numPrice !== undefined ? prod.numPrice : (prod.price_numeric !== undefined ? prod.price_numeric : prod.price)
+            );
+            const priceDisplay = String(
+                prod.priceDisplay || prod.price_display || prod.price || (numPrice > 0 ? `${numPrice.toLocaleString('ru-RU')} ₽` : 'По запросу')
+            ).trim();
+            const count = Math.max(1, Math.min(999, parseInt(prod.count || prod.qty || 1, 10) || 1));
+            return {
+                id: prod.id ? parseInt(prod.id, 10) || null : null,
+                title: title,
+                priceDisplay: priceDisplay,
+                numPrice: numPrice,
+                img: String(prod.img || prod.image_url || prod.image || '/static/images/hero_cheese.jpg'),
+                weight: String(prod.weight || prod.unit_weight || '').trim(),
+                category: String(prod.category || prod.category_name || '').trim(),
+                count: count
+            };
+        }
+
+        function showQuickOrderError(msg) {
+            const box = document.getElementById('quickOrderErrorAlert');
+            if (!box) {
+                if (msg) alert(msg);
+                return;
+            }
+            if (msg) {
+                box.textContent = msg;
+                box.classList.remove('d-none');
+            } else {
+                box.textContent = '';
+                box.classList.add('d-none');
+            }
+        }
+
+        function syncQuickOrderHiddenFields() {
+            const choiceInput = document.getElementById('quickOrderProduct');
+            const jsonInput = document.getElementById('quickOrderItemsJsonHidden');
+            const summaryStr = quickOrderItems
+                .map(it => `${it.title} x ${it.count} шт.`)
+                .join('; ');
+            if (choiceInput) choiceInput.value = summaryStr;
+            if (jsonInput) {
+                const payload = quickOrderItems.map(it => ({
+                    id: it.id,
+                    title: it.title,
+                    numPrice: it.numPrice,
+                    price: it.priceDisplay,
+                    count: it.count
+                }));
+                jsonInput.value = JSON.stringify(payload);
+            }
+        }
+
+        function updateQuickOrderTotalsOnly() {
+            const countBadge = document.getElementById('quickOrderCountBadge');
+            const totalBar = document.getElementById('quickOrderTotalBar');
+            const totalLabel = document.getElementById('quickOrderTotalLabel');
+            const totalVal = document.getElementById('quickOrderTotalVal');
+            const submitText = document.getElementById('quickOrderSubmitText');
+            const subtitle = document.getElementById('quickOrderHeaderSubtitle');
+
+            const totalQty = quickOrderItems.reduce((sum, it) => sum + (it.count || 1), 0);
+            const totalSum = quickOrderItems.reduce((sum, it) => sum + ((it.numPrice || 0) * (it.count || 1)), 0);
+            const itemsCount = quickOrderItems.length;
+
+            if (countBadge) {
+                countBadge.textContent = itemsCount > 0
+                    ? `${itemsCount} ${pluralizeGoods(itemsCount)} • ${totalQty} шт.`
+                    : '0 шт.';
+            }
+
+            if (totalBar) {
+                totalBar.classList.toggle('d-none', itemsCount === 0);
+            }
+            if (totalLabel) {
+                totalLabel.textContent = `Итого (${totalQty} шт.):`;
+            }
+            if (totalVal) {
+                totalVal.textContent = totalSum > 0 ? `${totalSum.toLocaleString('ru-RU')} ₽` : 'По запросу';
+            }
+            if (submitText) {
+                if (itemsCount === 0) {
+                    submitText.textContent = 'Оформить быстрый заказ';
+                } else if (totalSum > 0) {
+                    submitText.textContent = `Оформить заказ • ${totalSum.toLocaleString('ru-RU')} ₽`;
+                } else {
+                    submitText.textContent = `Оформить заказ (${totalQty} шт.)`;
+                }
+            }
+            if (subtitle) {
+                subtitle.textContent = itemsCount > 0
+                    ? `Всего 2 поля: ФИО и телефон • ${totalQty} шт. в заказе`
+                    : 'Всего 2 поля — менеджер перезвонит для подтверждения';
+            }
+
+            syncQuickOrderHiddenFields();
+        }
+
+        function updateQuickOrderCartBanner() {
+            const banner = document.getElementById('qoCartSyncBanner');
+            const textEl = document.getElementById('qoCartSyncText');
+            if (!banner) return;
+
+            if (!Array.isArray(cart) || cart.length === 0) {
+                banner.classList.add('d-none');
+                return;
+            }
+
+            const existingTitles = new Set(quickOrderItems.map(it => it.title.toLowerCase()));
+            const extraCartItems = cart.filter(c => c && c.title && !existingTitles.has(c.title.toLowerCase()));
+
+            if (extraCartItems.length > 0) {
+                const extraQty = extraCartItems.reduce((s, i) => s + (i.count || 1), 0);
+                if (textEl) {
+                    textEl.textContent = `В корзине ещё ${extraCartItems.length} ${pluralizeGoods(extraCartItems.length)} (${extraQty} шт.)`;
+                }
+                banner.classList.remove('d-none');
+            } else {
+                banner.classList.add('d-none');
+            }
+        }
+
+        function renderQuickOrderModal() {
+            const listEl = document.getElementById('quickOrderItemsList');
+            const emptyEl = document.getElementById('quickOrderEmptyState');
+            if (!listEl) return;
+
+            if (quickOrderItems.length === 0) {
+                listEl.innerHTML = '';
+                if (emptyEl) emptyEl.classList.remove('d-none');
+            } else {
+                if (emptyEl) emptyEl.classList.add('d-none');
+                let html = '';
+                quickOrderItems.forEach((item, idx) => {
+                    const qty = item.count || 1;
+                    const lineTotal = (item.numPrice || 0) * qty;
+                    const lineTotalDisplay = lineTotal > 0
+                        ? `${lineTotal.toLocaleString('ru-RU')} ₽`
+                        : escapeQoHtml(item.priceDisplay || 'По запросу');
+                    const unitMetaParts = [];
+                    if (item.numPrice > 0) {
+                        unitMetaParts.push(`${item.numPrice.toLocaleString('ru-RU')} ₽ / шт.`);
+                    } else if (item.priceDisplay) {
+                        unitMetaParts.push(item.priceDisplay);
+                    }
+                    if (item.weight) {
+                        unitMetaParts.push(item.weight);
+                    }
+
+                    html += `
+                        <div class="qo-item-card" data-qo-idx="${idx}">
+                            <div class="qo-item-thumb-wrap">
+                                <img src="${escapeQoHtml(item.img)}" alt="${escapeQoHtml(item.title)}" class="qo-item-thumb" loading="lazy">
+                            </div>
+                            <div class="qo-item-body">
+                                <div class="qo-item-top">
+                                    <div class="min-w-0">
+                                        <h6 class="qo-item-title">${escapeQoHtml(item.title)}</h6>
+                                        <div class="qo-item-unit-sub">${escapeQoHtml(unitMetaParts.join(' • '))}</div>
+                                    </div>
+                                    <button type="button"
+                                            class="qo-item-remove-btn"
+                                            onclick="removeQuickOrderItem(${idx})"
+                                            title="Удалить товар из заказа"
+                                            aria-label="Удалить товар">
+                                        <i class="bi bi-trash3"></i>
+                                    </button>
+                                </div>
+                                <div class="qo-item-bottom">
+                                    <div class="qo-qty-stepper" role="group" aria-label="Количество товара">
+                                        <button type="button"
+                                                class="qo-qty-btn"
+                                                onclick="changeQuickOrderQty(${idx}, -1)"
+                                                ${qty <= 1 ? 'disabled' : ''}
+                                                aria-label="Уменьшить количество">−</button>
+                                        <input type="number"
+                                               min="1"
+                                               max="999"
+                                               inputmode="numeric"
+                                               class="qo-qty-input"
+                                               value="${qty}"
+                                               oninput="onQuickOrderQtyInput(${idx}, this.value)"
+                                               onchange="setQuickOrderQty(${idx}, this.value)"
+                                               aria-label="Количество">
+                                        <button type="button"
+                                                class="qo-qty-btn"
+                                                onclick="changeQuickOrderQty(${idx}, 1)"
+                                                aria-label="Увеличить количество">+</button>
+                                    </div>
+                                    <div class="qo-item-subtotal" id="qoLineTotal_${idx}">${lineTotalDisplay}</div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                });
+                listEl.innerHTML = html;
+            }
+
+            updateQuickOrderTotalsOnly();
+            updateQuickOrderCartBanner();
+
+            // Refresh picker badges if picker is currently open
+            const pickerWrap = document.getElementById('qoProductPickerWrap');
+            if (pickerWrap && !pickerWrap.classList.contains('d-none')) {
+                const searchInput = document.getElementById('qoProductSearchInput');
+                renderQuickOrderPickerList(searchInput ? searchInput.value : '');
+            }
+        }
+
+        function changeQuickOrderQty(idx, delta) {
+            const item = quickOrderItems[idx];
+            if (!item) return;
+            const nextQty = Math.max(1, Math.min(999, (item.count || 1) + delta));
+            item.count = nextQty;
+            renderQuickOrderModal();
+        }
+
+        function onQuickOrderQtyInput(idx, rawVal) {
+            const item = quickOrderItems[idx];
+            if (!item) return;
+            const parsed = parseInt(rawVal, 10);
+            if (isNaN(parsed) || parsed < 1) return;
+            const clamped = Math.min(999, parsed);
+            item.count = clamped;
+            const lineEl = document.getElementById(`qoLineTotal_${idx}`);
+            if (lineEl) {
+                const lineTotal = (item.numPrice || 0) * clamped;
+                lineEl.textContent = lineTotal > 0 ? `${lineTotal.toLocaleString('ru-RU')} ₽` : (item.priceDisplay || 'По запросу');
+            }
+            const cardEl = document.querySelector(`.qo-item-card[data-qo-idx="${idx}"]`);
+            if (cardEl) {
+                const minusBtn = cardEl.querySelector('.qo-qty-btn');
+                if (minusBtn) minusBtn.disabled = clamped <= 1;
+            }
+            updateQuickOrderTotalsOnly();
+        }
+
+        function setQuickOrderQty(idx, rawVal) {
+            const item = quickOrderItems[idx];
+            if (!item) return;
+            let parsed = parseInt(rawVal, 10);
+            if (isNaN(parsed) || parsed < 1) parsed = 1;
+            if (parsed > 999) parsed = 999;
+            item.count = parsed;
+            renderQuickOrderModal();
+        }
+
+        function removeQuickOrderItem(idx) {
+            if (idx < 0 || idx >= quickOrderItems.length) return;
+            quickOrderItems.splice(idx, 1);
+            renderQuickOrderModal();
+        }
+
+        function addProductToQuickOrder(rawProd) {
+            const normalized = normalizeQuickOrderProduct(rawProd);
+            if (!normalized) return;
+
+            const existing = quickOrderItems.find(it =>
+                (normalized.id && it.id && it.id === normalized.id) ||
+                it.title.toLowerCase() === normalized.title.toLowerCase()
+            );
+
+            if (existing) {
+                existing.count = Math.min(999, (existing.count || 1) + normalized.count);
+            } else {
+                quickOrderItems.push(normalized);
+            }
+
+            showQuickOrderError('');
+            renderQuickOrderModal();
+        }
+
+        function mergeCartIntoQuickOrder() {
+            if (!Array.isArray(cart) || cart.length === 0) return;
+            cart.forEach(cItem => {
+                const normalized = normalizeQuickOrderProduct({
+                    id: cItem.id || null,
+                    title: cItem.title,
+                    priceDisplay: cItem.price,
+                    numPrice: cItem.numPrice,
+                    img: cItem.img,
+                    count: cItem.count || 1
+                });
+                if (!normalized) return;
+                const existing = quickOrderItems.find(it => it.title.toLowerCase() === normalized.title.toLowerCase());
+                if (existing) {
+                    existing.count = Math.min(999, existing.count + normalized.count);
+                } else {
+                    quickOrderItems.push(normalized);
+                }
+            });
+            quickOrderMergedCart = true;
+            showQuickOrderError('');
+            renderQuickOrderModal();
+            showToast('Товары из корзины добавлены в быстрый заказ!');
+        }
+
+        function collectCatalogProductsFromDom() {
+            const cards = document.querySelectorAll('.product-card-col[data-id]');
+            if (!cards.length) return null;
+            const list = [];
+            cards.forEach(col => {
+                const prod = normalizeQuickOrderProduct({
+                    id: col.getAttribute('data-id'),
+                    title: col.getAttribute('data-title'),
+                    priceDisplay: col.getAttribute('data-price-display'),
+                    numPrice: col.getAttribute('data-price'),
+                    img: col.getAttribute('data-image'),
+                    weight: col.getAttribute('data-weight'),
+                    category: col.getAttribute('data-category-name'),
+                    count: 1
+                });
+                if (prod) list.push(prod);
+            });
+            return list.length ? list : null;
+        }
+
+        function loadQuickOrderCatalog(callback) {
+            if (Array.isArray(quickCatalogCache) && quickCatalogCache.length > 0) {
+                if (callback) callback(quickCatalogCache);
+                return;
+            }
+
+            const domProducts = collectCatalogProductsFromDom();
+            if (domProducts && domProducts.length > 0) {
+                quickCatalogCache = domProducts;
+                if (callback) callback(quickCatalogCache);
+                return;
+            }
+
+            const listEl = document.getElementById('qoProductPickerList');
+            if (listEl) {
+                listEl.innerHTML = '<div class="text-center py-3 small text-muted"><span class="spinner-border spinner-border-sm text-warning me-2"></span>Загружаем каталог...</div>';
+            }
+
+            fetch('{% url "main:quick_products_api" %}')
+                .then(r => r.json())
+                .then(data => {
+                    if (data && Array.isArray(data.products)) {
+                        quickCatalogCache = data.products
+                            .map(p => normalizeQuickOrderProduct({
+                                id: p.id,
+                                title: p.title,
+                                priceDisplay: p.price_display,
+                                numPrice: p.price_numeric,
+                                img: p.image_url,
+                                weight: p.unit_weight,
+                                category: p.category,
+                                count: 1
+                            }))
+                            .filter(Boolean);
+                    } else {
+                        quickCatalogCache = [];
+                    }
+                    if (callback) callback(quickCatalogCache);
+                })
+                .catch(() => {
+                    if (listEl) {
+                        listEl.innerHTML = '<div class="text-center py-3 small text-danger">Не удалось загрузить каталог</div>';
+                    }
+                });
+        }
+
+        function renderQuickOrderPickerList(query) {
+            const listEl = document.getElementById('qoProductPickerList');
+            if (!listEl) return;
+
+            if (!Array.isArray(quickCatalogCache)) {
+                loadQuickOrderCatalog(() => renderQuickOrderPickerList(query));
+                return;
+            }
+
+            const q = (query || '').trim().toLowerCase();
+            const words = q ? q.split(/\s+/).filter(Boolean) : [];
+            const filtered = quickCatalogCache.filter(p => {
+                if (!words.length) return true;
+                const haystack = `${p.title} ${p.category} ${p.weight}`.toLowerCase();
+                return words.every(w => haystack.includes(w));
+            });
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = '<div class="text-center py-3 small text-muted">По этому запросу товары не найдены</div>';
+                return;
+            }
+
+            let html = '';
+            filtered.slice(0, 30).forEach(prod => {
+                const inOrder = quickOrderItems.find(it =>
+                    (prod.id && it.id && it.id === prod.id) ||
+                    it.title.toLowerCase() === prod.title.toLowerCase()
+                );
+                const metaParts = [];
+                if (prod.numPrice > 0) metaParts.push(`${prod.numPrice.toLocaleString('ru-RU')} ₽`);
+                else if (prod.priceDisplay) metaParts.push(prod.priceDisplay);
+                if (prod.weight) metaParts.push(prod.weight);
+                const btnClass = inOrder ? 'qo-picker-add-btn in-order' : 'qo-picker-add-btn';
+                const btnLabel = inOrder ? `✓ ${inOrder.count} шт. (+1)` : '+ Добавить';
+                const prodIdx = quickCatalogCache.indexOf(prod);
+
+                html += `
+                    <div class="qo-picker-row">
+                        <img src="${escapeQoHtml(prod.img)}" alt="${escapeQoHtml(prod.title)}" class="qo-picker-thumb" loading="lazy">
+                        <div class="qo-picker-info">
+                            <div class="qo-picker-title" title="${escapeQoHtml(prod.title)}">${escapeQoHtml(prod.title)}</div>
+                            <div class="qo-picker-meta">${escapeQoHtml(metaParts.join(' • '))}</div>
+                        </div>
+                        <button type="button" class="${btnClass}" onclick="addPickerProductToQuickOrder(${prodIdx})">${btnLabel}</button>
+                    </div>
+                `;
+            });
+            listEl.innerHTML = html;
+        }
+
+        function addPickerProductToQuickOrder(cacheIdx) {
+            if (!Array.isArray(quickCatalogCache) || !quickCatalogCache[cacheIdx]) return;
+            addProductToQuickOrder(quickCatalogCache[cacheIdx]);
+        }
+
+        function filterQuickOrderPicker(val) {
+            renderQuickOrderPickerList(val);
+        }
+
+        function toggleQuickOrderPicker(forceState) {
+            const wrap = document.getElementById('qoProductPickerWrap');
+            const btn = document.getElementById('qoTogglePickerBtn');
+            const searchInp = document.getElementById('qoProductSearchInput');
+            if (!wrap) return;
+
+            const shouldOpen = typeof forceState === 'boolean' ? forceState : wrap.classList.contains('d-none');
+            if (shouldOpen) {
+                wrap.classList.remove('d-none');
+                if (btn) {
+                    btn.classList.add('active');
+                    btn.setAttribute('aria-expanded', 'true');
+                }
+                loadQuickOrderCatalog(() => {
+                    renderQuickOrderPickerList(searchInp ? searchInp.value : '');
+                    if (searchInp && window.innerWidth >= 768) {
+                        searchInp.focus();
+                    }
+                });
+            } else {
+                wrap.classList.add('d-none');
+                if (btn) {
+                    btn.classList.remove('active');
+                    btn.setAttribute('aria-expanded', 'false');
+                }
+                if (searchInp) searchInp.value = '';
+            }
+        }
+
+        function openQuickOrder(productOrTitle, priceArg) {
+            showQuickOrderError('');
+            toggleQuickOrderPicker(false);
+
+            if (productOrTitle && typeof productOrTitle === 'object') {
+                const normalized = normalizeQuickOrderProduct(productOrTitle);
+                quickOrderItems = normalized ? [normalized] : [];
+                quickOrderMergedCart = false;
+            } else if (typeof productOrTitle === 'string' && productOrTitle.trim()) {
+                const normalized = normalizeQuickOrderProduct({
+                    title: productOrTitle.trim(),
+                    priceDisplay: priceArg || 'По запросу',
+                    numPrice: parseNumericPriceValue(priceArg),
+                    count: 1
+                });
+                quickOrderItems = normalized ? [normalized] : [];
+                quickOrderMergedCart = false;
+            } else if (Array.isArray(cart) && cart.length > 0) {
+                quickOrderItems = cart
+                    .map(c => normalizeQuickOrderProduct({
+                        id: c.id || null,
+                        title: c.title,
+                        priceDisplay: c.price,
+                        numPrice: c.numPrice,
+                        img: c.img,
+                        count: c.count || 1
+                    }))
+                    .filter(Boolean);
+                quickOrderMergedCart = true;
+            } else {
+                quickOrderItems = [];
+                quickOrderMergedCart = false;
+            }
+
+            renderQuickOrderModal();
+
+            if (quickOrderItems.length === 0) {
+                toggleQuickOrderPicker(true);
+            }
+
+            const modalEl = document.getElementById('quickOrderModal');
+            if (modalEl) {
+                const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+                modal.show();
+            }
+        }
+
+        function openQuickOrderFromCart() {
+            const cartModalEl = document.getElementById('cartModal');
+            if (cartModalEl && cartModalEl.classList.contains('show')) {
+                cartModalEl.addEventListener('hidden.bs.modal', function() {
+                    openQuickOrder();
+                }, { once: true });
+                const cartModalInstance = bootstrap.Modal.getInstance(cartModalEl);
+                if (cartModalInstance) {
+                    cartModalInstance.hide();
+                    return;
+                }
+            }
+            openQuickOrder();
         }
 
         // --- PRODUCT SHARE HELPER ---
@@ -966,28 +1497,119 @@
                 }
             });
 
+            const quickModalEl = document.getElementById('quickOrderModal');
+            if (quickModalEl) {
+                quickModalEl.addEventListener('shown.bs.modal', function() {
+                    if (window.innerWidth >= 768) {
+                        const pickerOpen = !document.getElementById('qoProductPickerWrap')?.classList.contains('d-none');
+                        if (!pickerOpen) {
+                            const nameInp = document.getElementById('quickOrderNameInput');
+                            const phoneInp = document.getElementById('quickOrderPhoneInput');
+                            if (nameInp && !nameInp.value.trim()) {
+                                nameInp.focus();
+                            } else if (phoneInp && !phoneInp.value.trim()) {
+                                phoneInp.focus();
+                            }
+                        }
+                    }
+                });
+            }
+
+            const quickPhoneInput = document.getElementById('quickOrderPhoneInput');
+            if (quickPhoneInput) {
+                quickPhoneInput.addEventListener('input', function(e) {
+                    if (e.inputType && e.inputType.startsWith('delete')) return;
+                    const raw = quickPhoneInput.value;
+                    let digits = raw.replace(/\D/g, '');
+                    if (!digits) return;
+                    if (digits[0] === '8' && digits.length > 1) {
+                        digits = '7' + digits.slice(1);
+                    } else if (digits[0] === '9') {
+                        digits = '7' + digits;
+                    }
+                    if (digits[0] === '7') {
+                        digits = digits.slice(0, 11);
+                        let formatted = '+7';
+                        if (digits.length > 1) formatted += ' (' + digits.slice(1, 4);
+                        if (digits.length > 4) formatted += ') ' + digits.slice(4, 7);
+                        if (digits.length > 7) formatted += '-' + digits.slice(7, 9);
+                        if (digits.length > 9) formatted += '-' + digits.slice(9, 11);
+                        quickPhoneInput.value = formatted;
+                    }
+                });
+            }
+
             const quickForm = document.getElementById('quickOrderForm');
             if (quickForm) {
                 quickForm.addEventListener('submit', function(e) {
                     e.preventDefault();
+                    showQuickOrderError('');
+
+                    if (!quickOrderItems || quickOrderItems.length === 0) {
+                        showQuickOrderError('Добавьте хотя бы один товар из каталога для оформления заказа.');
+                        toggleQuickOrderPicker(true);
+                        return;
+                    }
+
+                    const nameInp = document.getElementById('quickOrderNameInput');
+                    const phoneInp = document.getElementById('quickOrderPhoneInput');
+                    const nameVal = nameInp ? nameInp.value.trim() : '';
+                    const phoneVal = phoneInp ? phoneInp.value.trim() : '';
+                    const phoneDigits = phoneVal.replace(/\D/g, '');
+
+                    if (!nameVal) {
+                        showQuickOrderError('Пожалуйста, укажите ваше ФИО.');
+                        if (nameInp) nameInp.focus();
+                        return;
+                    }
+                    if (!phoneVal || phoneDigits.length < 5) {
+                        showQuickOrderError('Пожалуйста, укажите корректный номер телефона.');
+                        if (phoneInp) phoneInp.focus();
+                        return;
+                    }
+
+                    syncQuickOrderHiddenFields();
+
+                    const submitBtn = document.getElementById('quickOrderSubmitBtn');
+                    const prevBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+                    if (submitBtn) {
+                        submitBtn.disabled = true;
+                        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status"></span><span>Оформляем заказ...</span>';
+                    }
+
                     const formData = new FormData(quickForm);
                     fetch(quickForm.action, { method: 'POST', body: formData })
                         .then(r => r.json())
                         .then(data => {
                             if (data.success) {
                                 bootstrap.Modal.getInstance(document.getElementById('quickOrderModal'))?.hide();
-                                quickForm.reset();
-                                toggleQuickLegalFields(false);
+                                if (quickOrderMergedCart) {
+                                    cart = [];
+                                    appliedPromo = null;
+                                    localStorage.removeItem('sib_applied_promo');
+                                    saveCart();
+                                }
+                                quickOrderItems = [];
+                                quickOrderMergedCart = false;
+                                const captchaAnswer = quickForm.querySelector('.captcha-answer-input');
+                                if (captchaAnswer) captchaAnswer.value = '';
                                 showToast(data.message);
                                 showOrderSuccessModal(data);
                             } else {
-                                alert(data.error || 'Ошибка при отправке');
+                                showQuickOrderError(data.error || 'Ошибка при отправке заказа. Проверьте введенные данные.');
                                 refreshCaptchaInWrapper(quickForm.querySelector('.sib-captcha-wrapper'));
                             }
                         })
                         .catch(err => {
-                            alert('Ошибка соединения при оформлении заказа');
+                            showQuickOrderError('Ошибка соединения при оформлении заказа. Попробуйте еще раз.');
                             refreshCaptchaInWrapper(quickForm.querySelector('.sib-captcha-wrapper'));
+                        })
+                        .finally(() => {
+                            if (submitBtn) {
+                                submitBtn.disabled = false;
+                                submitBtn.innerHTML = prevBtnHtml;
+                                updateQuickOrderTotalsOnly();
+                            }
                         });
                 });
             }

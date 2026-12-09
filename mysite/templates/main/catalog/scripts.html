@@ -309,6 +309,17 @@
         const valEl = document.getElementById(`price_val_${prodId}`);
         const oldValEl = document.getElementById(`old_price_val_${prodId}`);
         const cartBtn = document.getElementById(`cart_btn_${prodId}`);
+        const qoMetaEl = document.getElementById(`qo_meta_${prodId}`);
+
+        if (qoMetaEl) {
+            if (qty > 1) {
+                qoMetaEl.textContent = `• ${qty} шт.`;
+                qoMetaEl.classList.remove('d-none');
+            } else {
+                qoMetaEl.textContent = '';
+                qoMetaEl.classList.add('d-none');
+            }
+        }
 
         if (numPrice > 0) {
             const total = numPrice * qty;
@@ -367,6 +378,27 @@
                 btn.innerHTML = prevHtml;
                 recalculateCardPrice(prodId, qty);
             }, 1400);
+        }
+    }
+
+    function openCatalogQuickOrder(prodId) {
+        const cardCol = document.querySelector(`.product-card-col[data-id="${prodId}"]`);
+        if (!cardCol) return;
+
+        const qtyInput = document.getElementById(`qty_input_${prodId}`);
+        const qty = qtyInput ? (parseInt(qtyInput.value, 10) || 1) : 1;
+
+        if (typeof openQuickOrder === 'function') {
+            openQuickOrder({
+                id: parseInt(prodId, 10) || null,
+                title: cardCol.getAttribute('data-title'),
+                priceDisplay: cardCol.getAttribute('data-price-display'),
+                numPrice: parseFloat(cardCol.getAttribute('data-price')) || 0,
+                img: cardCol.getAttribute('data-image'),
+                weight: cardCol.getAttribute('data-weight') || '',
+                category: cardCol.getAttribute('data-category-name') || '',
+                count: qty
+            });
         }
     }
 
@@ -775,32 +807,34 @@
         const cardCol = document.querySelector(`.product-card-col[data-id="${currentQvProductId}"]`);
         if (!cardCol) return;
 
-        const title = cardCol.getAttribute('data-title');
-        const sku = cardCol.getAttribute('data-sku') || `SIB-${String(currentQvProductId).padStart(4, '0')}`;
-        const price = cardCol.getAttribute('data-price-display');
         const qtyInput = document.getElementById('qvQtyInput');
-        const qty = qtyInput ? (parseInt(qtyInput.value) || 1) : 1;
+        const qty = qtyInput ? (parseInt(qtyInput.value, 10) || 1) : 1;
 
-        // Hide Quick View modal
+        const productPayload = {
+            id: parseInt(currentQvProductId, 10) || null,
+            title: cardCol.getAttribute('data-title'),
+            priceDisplay: cardCol.getAttribute('data-price-display'),
+            numPrice: parseFloat(cardCol.getAttribute('data-price')) || 0,
+            img: cardCol.getAttribute('data-image'),
+            weight: cardCol.getAttribute('data-weight') || '',
+            category: cardCol.getAttribute('data-category-name') || '',
+            count: qty
+        };
+
+        // Hide Quick View modal then open Quick Order modal cleanly
         const qvModalEl = document.getElementById('quickViewModal');
-        if (qvModalEl) {
-            const qvModal = bootstrap.Modal.getInstance(qvModalEl);
-            if (qvModal) qvModal.hide();
-        }
-
-        // Open Callback Modal pre-filled
-        const callbackModalEl = document.getElementById('callbackModal');
-        if (callbackModalEl) {
-            const callbackModal = bootstrap.Modal.getOrCreateInstance(callbackModalEl);
-            const reqTypeSelect = callbackModalEl.querySelector('select[name="request_type"]');
-            if (reqTypeSelect) reqTypeSelect.value = 'question';
-
-            const msgTextarea = callbackModalEl.querySelector('textarea[name="message"]');
-            if (msgTextarea) {
-                msgTextarea.value = `Быстрый заказ: «${title}» (Артикул: ${sku}), количество: ${qty} шт. Цена: ${price}. Пожалуйста, свяжитесь со мной для уточнения деталей.`;
+        if (typeof openQuickOrder === 'function') {
+            if (qvModalEl && qvModalEl.classList.contains('show')) {
+                qvModalEl.addEventListener('hidden.bs.modal', function() {
+                    openQuickOrder(productPayload);
+                }, { once: true });
+                const qvModal = bootstrap.Modal.getInstance(qvModalEl);
+                if (qvModal) {
+                    qvModal.hide();
+                    return;
+                }
             }
-
-            callbackModal.show();
+            openQuickOrder(productPayload);
         } else {
             addQvProductToCart();
         }

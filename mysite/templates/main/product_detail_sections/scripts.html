@@ -77,14 +77,18 @@
     }
 
     function triggerDetailQuickOrder() {
-        const qty = parseInt(document.getElementById('detailQtyInput')?.value) || 1;
-        const title = '{{ product.title|escapejs }}' + (qty > 1 ? ` (${qty} шт.)` : '');
-        let price = '{{ product.effective_price_display|escapejs }}';
-        if (detailUnitPrice > 0 && qty > 1) {
-            price = (detailUnitPrice * qty).toLocaleString('ru-RU') + ' ₽';
-        }
+        const qty = parseInt(document.getElementById('detailQtyInput')?.value, 10) || 1;
         if (typeof openQuickOrder === 'function') {
-            openQuickOrder(title, price);
+            openQuickOrder({
+                id: {{ product.id }},
+                title: '{{ product.title|escapejs }}',
+                priceDisplay: '{{ product.effective_price_display|escapejs }}',
+                numPrice: detailUnitPrice,
+                img: '{{ product.image_url|escapejs }}',
+                weight: '{{ product.unit_weight|default:""|escapejs }}',
+                category: '{{ product.category.name|default:"Сибсыр"|escapejs }}',
+                count: qty
+            });
         }
     }
 
