@@ -1,12 +1,20 @@
 from collections import defaultdict
 from django.core.paginator import Paginator
+from django.http import Http404, HttpResponsePermanentRedirect
 from django.shortcuts import render, get_object_or_404, redirect
+from django.urls import reverse
 from django.db.models import F, Q
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.utils import timezone
 from main.models import SiteSettings
-from .models import News, RUSSIAN_MONTHS_NOMINATIVE, RUSSIAN_MONTHS_GENITIVE, RUSSIAN_WEEKDAYS
+from .models import (
+    News,
+    NewsSlugRedirect,
+    RUSSIAN_MONTHS_NOMINATIVE,
+    RUSSIAN_MONTHS_GENITIVE,
+    RUSSIAN_WEEKDAYS,
+)
 from .forms import NewsForm
 
 
@@ -180,22 +188,37 @@ def news_detail_view(request, slug):
     """
     Детальная страница новости с полным текстом, иллюстрацией,
     датой публикации (день, месяц, год, время), блоком похожих новостей и ссылкой на правку.
+    Для администраторов (staff) доступен предпросмотр черновиков (is_published=False).
+    Если слаг был переименован, выполняется автоматический 301-редирект на актуальный URL.
     """
     settings = SiteSettings.get_solo()
-    news = get_object_or_404(News, slug=slug, is_published=True)
+    qs = News.objects.all() if request.user.is_staff else News.objects.filter(is_published=True)
+    news = qs.filter(slug=slug).first()
 
-    # Безопасный инкремент просмотров без вызова post_save сигналов
-    News.objects.filter(pk=news.pk).update(views_count=F("views_count") + 1)
-    news.views_count += 1
+    if news is None:
+        slug_redir = NewsSlugRedirect.objects.select_related("news").filter(old_slug=slug).first()
+        if slug_redir and (slug_redir.news.is_published or request.user.is_staff):
+            return HttpResponsePermanentRedirect(slug_redir.news.get_absolute_url())
+        raise Http404("No News matches the given query.")
+
+    is_draft_preview = not news.is_published
+
+    # Безопасный инкремент просмотров без вызова post_save сигналов (не накручиваем на черновиках)
+    if news.is_published:
+        News.objects.filter(pk=news.pk).update(views_count=F("views_count") + 1)
+        news.views_count += 1
 
     # Другие новости этого же месяца или года для рекомендаций
+    related_filter = Q(news_type=news.news_type)
+    if news.published_at:
+        related_filter |= Q(
+            published_at__year=news.published_at.year,
+            published_at__month=news.published_at.month,
+        )
     related_news = (
         News.objects.filter(is_published=True)
         .exclude(pk=news.pk)
-        .filter(
-            Q(published_at__year=news.published_at.year, published_at__month=news.published_at.month)
-            | Q(news_type=news.news_type)
-        )
+        .filter(related_filter)
         .order_by("-published_at")[:4]
     )
 
@@ -212,6 +235,7 @@ def news_detail_view(request, slug):
         "brand_name": settings.brand_name,
         "brand_short_name": settings.brand_short_name,
         "news": news,
+        "is_draft_preview": is_draft_preview,
         "related_news": related_news,
         "attached_products": attached_products,
         "attached_categories": attached_categories,
@@ -227,7 +251,10 @@ def news_create_view(request):
         form = NewsForm(request.POST, request.FILES)
         if form.is_valid():
             news = form.save()
-            messages.success(request, f"Новость «{news.title}» успешно создана!")
+            if news.is_published:
+                messages.success(request, f"Новость «{news.title}» успешно опубликована!")
+            else:
+                messages.info(request, f"Новость «{news.title}» сохранена как черновик (видна только администраторам).")
             return redirect(news.get_absolute_url())
     else:
         form = NewsForm(initial={"published_at": timezone.now(), "is_published": True})
@@ -245,20 +272,31 @@ def news_create_view(request):
 def news_edit_view(request, slug):
     """
     Редактирование новости через форму.
-    При сохранении срабатывает сигнал post_save, который автоматически
+    При сохранении опубликованной новости срабатывает сигнал post_save, который автоматически
     добавляет новость об этом редактировании (как требует ТЗ).
     """
     settings = SiteSettings.get_solo()
-    news = get_object_or_404(News, slug=slug)
+    news = News.objects.filter(slug=slug).first()
+    if news is None:
+        slug_redir = NewsSlugRedirect.objects.select_related("news").filter(old_slug=slug).first()
+        if slug_redir:
+            return redirect(reverse("news:news_edit", kwargs={"slug": slug_redir.news.slug}))
+        raise Http404("No News matches the given query.")
 
     if request.method == "POST":
         form = NewsForm(request.POST, request.FILES, instance=news)
         if form.is_valid():
             saved_news = form.save()
-            messages.success(
-                request,
-                f"Новость «{saved_news.title}» сохранена. Создана автоматическая публикация об обновлении!"
-            )
+            if saved_news.is_published:
+                messages.success(
+                    request,
+                    f"Новость «{saved_news.title}» сохранена. Создана автоматическая публикация об обновлении!"
+                )
+            else:
+                messages.info(
+                    request,
+                    f"Новость «{saved_news.title}» сохранена как черновик и скрыта от посетителей."
+                )
             return redirect(saved_news.get_absolute_url())
     else:
         form = NewsForm(instance=news)

@@ -35,6 +35,10 @@ def handle_news_post_save(sender, instance, created, **kwargs):
     if update_fields and set(update_fields).issubset(_skip_fields):
         return
 
+    # Не создаём публичную новость об изменении черновика (иначе ссылка ведёт на 404 для посетителей)
+    if not instance.is_published:
+        return
+
     # Если новость была ОТРЕДАКТИРОВАНА (изменена) - требование:
     # "редактирование новости так же будет добавлять об этом новость"
     with SignalGuard():
@@ -256,6 +260,8 @@ try:
     @receiver(post_save, sender=Article)
     def handle_article_post_save(sender, instance, created, **kwargs):
         if kwargs.get("raw", False) or _is_in_signal():
+            return
+        if not instance.is_published:
             return
 
         with SignalGuard():

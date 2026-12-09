@@ -93,6 +93,28 @@
     </nav>
 
     <!-- 2. ARTICLE / NEWS HEADER CARD -->
+    {% if is_draft_preview or not news.is_published %}
+    <div class="alert alert-warning border border-warning rounded-4 shadow-sm d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4" role="alert">
+        <div class="d-flex align-items-center gap-3">
+            <span class="rounded-circle bg-warning bg-opacity-25 text-warning-emphasis d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width: 40px; height: 40px; font-size: 1.15rem;">
+                <i class="bi bi-eye-slash-fill"></i>
+            </span>
+            <div>
+                <div class="fw-bold text-dark">Режим предпросмотра черновика</div>
+                <div class="small text-secondary">Эта новость снята с публикации (<code>is_published = False</code>) и видна только администраторам. Обычным посетителям она недоступна.</div>
+            </div>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <a href="{% url 'news:news_edit' news.slug %}" class="btn btn-sm btn-warning rounded-pill px-3 fw-semibold text-dark">
+                <i class="bi bi-pencil-square me-1"></i>Редактировать / Опубликовать
+            </a>
+            <a href="{% url 'admin:news_news_change' news.pk %}" target="_blank" class="btn btn-sm btn-outline-dark rounded-pill px-3 fw-semibold">
+                <i class="bi bi-shield-lock me-1"></i>В админке
+            </a>
+        </div>
+    </div>
+    {% endif %}
+
     <div class="card border-0 shadow-sm rounded-4 bg-white overflow-hidden mb-4">
         
         <!-- HEADER TOP -->

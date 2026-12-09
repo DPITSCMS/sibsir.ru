@@ -1,13 +1,97 @@
+from datetime import date, datetime
 from django.db import models
 from django.templatetags.static import static
+from django.utils import timezone
 from tinymce.models import HTMLField
 from main.upload_paths import CategoryDateUploadTo
+
+
+RUSSIAN_MONTHS_GENITIVE = [
+    "",
+    "января", "февраля", "марта", "апреля", "мая", "июня",
+    "июля", "августа", "сентября", "октября", "ноября", "декабря",
+]
+
+RUSSIAN_WEEKDAYS = [
+    "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье",
+]
+
+ARTICLE_DATE_INPUT_FORMATS = (
+    "%d.%m.%Y",
+    "%Y-%m-%d",
+    "%d/%m/%Y",
+    "%d-%m-%Y",
+    "%Y.%m.%d",
+    "%Y/%m/%d",
+)
+
+
+def get_default_article_date() -> str:
+    """Возвращает текущую локальную дату в формате ДД.ММ.ГГГГ."""
+    return timezone.localdate().strftime("%d.%m.%Y")
+
+
+def parse_article_date(value):
+    """
+    Парсит дату статьи из строки (ДД.ММ.ГГГГ, ГГГГ-ММ-ДД и др.) или объекта date/datetime.
+    Возвращает datetime.date или None, если распознать дату не удалось.
+    """
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return timezone.localdate(value) if timezone.is_aware(value) else value.date()
+    if isinstance(value, date):
+        return value
+
+    raw = str(value).strip()
+    if not raw:
+        return None
+
+    for fmt in ARTICLE_DATE_INPUT_FORMATS:
+        try:
+            return datetime.strptime(raw, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def normalize_article_date_str(value, fallback_dt=None) -> str:
+    """
+    Нормализует отображаемую дату статьи к единому формату ДД.ММ.ГГГГ.
+    Если значение пустое — автоматически подставляет дату создания или текущую локальную дату.
+    """
+    parsed = parse_article_date(value)
+    if parsed is not None:
+        return parsed.strftime("%d.%m.%Y")
+
+    raw = str(value).strip() if value is not None else ""
+    if raw:
+        return raw[:50]
+
+    if fallback_dt:
+        fallback_date = (
+            timezone.localdate(fallback_dt)
+            if isinstance(fallback_dt, datetime) and timezone.is_aware(fallback_dt)
+            else (fallback_dt.date() if isinstance(fallback_dt, datetime) else fallback_dt)
+        )
+        return fallback_date.strftime("%d.%m.%Y")
+
+    return get_default_article_date()
 
 
 class Article(models.Model):
     title = models.CharField(max_length=255, verbose_name="Заголовок статьи")
     slug = models.SlugField(max_length=255, unique=True, verbose_name="Слаг (URL)")
-    date_str = models.CharField(max_length=50, default="24.07.2025", verbose_name="Отображаемая дата")
+    date_str = models.CharField(
+        max_length=50,
+        blank=True,
+        default=get_default_article_date,
+        verbose_name="Отображаемая дата",
+        help_text=(
+            "Подставляется автоматически (текущая дата в формате ДД.ММ.ГГГГ). "
+            "Можно выбрать любую дату через календарь или оставить пустым для автоподстановки."
+        ),
+    )
     snippet = models.TextField(verbose_name="Краткий анонс статьи")
     content = HTMLField(verbose_name="Полный текст (HTML / абзацы)")
     image = models.ImageField(upload_to=CategoryDateUploadTo("articles"), blank=True, null=True, verbose_name="Изображение статьи")
@@ -71,6 +155,45 @@ class Article(models.Model):
             return self.image.url
         return static("images/hero_cheese.jpg")
 
+    @property
+    def published_date_obj(self):
+        """Возвращает datetime.date для отображаемой даты (с фолбэком на created_at или сегодня)."""
+        parsed = parse_article_date(self.date_str)
+        if parsed is not None:
+            return parsed
+        if self.created_at:
+            return timezone.localdate(self.created_at) if timezone.is_aware(self.created_at) else self.created_at.date()
+        return timezone.localdate()
+
+    @property
+    def display_date(self) -> str:
+        """Гарантированно непустая отображаемая дата в формате ДД.ММ.ГГГГ."""
+        raw = (self.date_str or "").strip()
+        if raw:
+            return raw
+        return self.published_date_obj.strftime("%d.%m.%Y")
+
+    @property
+    def date_iso(self) -> str:
+        """Дата в формате ISO 8601 (ГГГГ-ММ-ДД) для Schema.org и HTML5 date input."""
+        return self.published_date_obj.strftime("%Y-%m-%d")
+
+    @property
+    def weekday_name(self) -> str:
+        """День недели на русском языке (например: Среда)."""
+        return RUSSIAN_WEEKDAYS[self.published_date_obj.weekday()]
+
+    @property
+    def formatted_date(self) -> str:
+        """Читаемая дата на русском (например: 9 декабря 2026)."""
+        d = self.published_date_obj
+        return f"{d.day} {RUSSIAN_MONTHS_GENITIVE[d.month]} {d.year}"
+
+    @property
+    def formatted_date_full(self) -> str:
+        """Полная дата с днём недели (например: 9 декабря 2026 г., Среда)."""
+        return f"{self.formatted_date} г. ({self.weekday_name})"
+
     def generate_seo(self, overwrite=False):
         """Автоматическая генерация SEO-тегов для статьи."""
         import re
@@ -121,6 +244,9 @@ class Article(models.Model):
         return f"{self.title.lower()}, статьи о сыре, сибсыр, блог сыродела"
 
     def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None or "date_str" in update_fields or not (self.date_str or "").strip():
+            self.date_str = normalize_article_date_str(self.date_str, fallback_dt=self.created_at)
         if not self.meta_title or not self.meta_description or not self.meta_keywords:
             self.generate_seo(overwrite=False)
         super().save(*args, **kwargs)

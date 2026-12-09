@@ -266,6 +266,10 @@ class News(models.Model):
             self.save(update_fields=["meta_title", "meta_description", "meta_keywords"])
 
     def save(self, *args, **kwargs):
+        old_slug = None
+        if self.pk:
+            old_slug = News.objects.filter(pk=self.pk).values_list("slug", flat=True).first()
+
         # Автоматическая генерация слага
         if not self.slug:
             base_slug = transliterate_to_slug(self.title)
@@ -284,3 +288,37 @@ class News(models.Model):
             self.generate_seo(overwrite=False)
 
         super().save(*args, **kwargs)
+
+        # Если слаг новости изменился — сохраняем 301-редирект со старого URL и обновляем внутренние ссылки
+        if old_slug and old_slug != self.slug:
+            NewsSlugRedirect.objects.filter(old_slug=self.slug).delete()
+            NewsSlugRedirect.objects.update_or_create(
+                old_slug=old_slug,
+                defaults={"news": self},
+            )
+            old_url = f"/news/{old_slug}/"
+            new_url = f"/news/{self.slug}/"
+            News.objects.filter(related_url=old_url).update(related_url=new_url)
+            for linked in News.objects.filter(content__contains=old_url).only("id", "content"):
+                News.objects.filter(pk=linked.pk).update(
+                    content=linked.content.replace(old_url, new_url)
+                )
+
+
+class NewsSlugRedirect(models.Model):
+    """История прежних слагов новостей для автоматического 301-редиректа без 404."""
+    old_slug = models.SlugField(max_length=255, unique=True, db_index=True, verbose_name="Старый слаг (URL)")
+    news = models.ForeignKey(
+        News,
+        on_delete=models.CASCADE,
+        related_name="slug_redirects",
+        verbose_name="Новость",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата создания")
+
+    class Meta:
+        verbose_name = "Редирект слага новости"
+        verbose_name_plural = "Редиректы слагов новостей"
+
+    def __str__(self):
+        return f"{self.old_slug} → {self.news.slug}"

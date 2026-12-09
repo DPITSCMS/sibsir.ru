@@ -25,7 +25,7 @@
   {% else %}
   "image": ["{{ site_og_image_url }}"],
   {% endif %}
-  "datePublished": "{{ article.date_str|default:'2026-01-01' }}",
+  "datePublished": "{{ article.date_iso }}",
   "author": {
     "@type": "Organization",
     "name": "{{ brand_name|default:'ТМ «Сибсыр»' }}",
@@ -111,7 +111,7 @@
             </h1>
             
             <div class="d-flex flex-wrap justify-content-center align-items-center gap-3 text-muted small">
-                <span><i class="bi bi-calendar3 me-1 text-warning"></i>{{ article.date_str }}</span>
+                <span><i class="bi bi-calendar3 me-1 text-warning"></i>{{ article.display_date }}</span>
                 <span>•</span>
                 <span><i class="bi bi-clock me-1 text-warning"></i>~{{ read_time }} мин чтения</span>
                 <span>•</span>
@@ -333,7 +333,7 @@
                             </a>
                             <div class="article-body d-flex flex-column flex-grow-1 p-3 p-md-4">
                                 <div class="text-muted small mb-1" style="font-size: 0.78rem;">
-                                    <i class="bi bi-calendar3 me-1"></i>{{ rel.date_str }}
+                                    <i class="bi bi-calendar3 me-1"></i>{{ rel.display_date }}
                                 </div>
                                 <h5 class="article-title fs-6 mb-2">
                                     <a href="{% url 'main:article_detail' rel.slug %}" class="text-dark text-decoration-none article-title-link">

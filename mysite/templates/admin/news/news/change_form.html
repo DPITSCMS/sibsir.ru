@@ -75,15 +75,23 @@
   color: #ff8400;
 }
 
+.sib-news-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .sib-news-notice {
-  background: #f8fafc;
-  border-left: 4px solid #3b82f6;
-  border-radius: 8px;
+  background: var(--admin-info-soft, #f0f9ff);
+  border: 1px solid var(--admin-border-color, #e2e8f0);
+  border-left: 4px solid var(--admin-info, #0ea5e9);
+  border-radius: var(--admin-radius, 10px);
   padding: 12px 16px;
   margin-bottom: 20px;
-  font-size: 0.88rem;
-  color: #334155;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  font-size: 0.86rem;
+  color: var(--admin-text-main, #334155);
+  box-shadow: var(--admin-shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.05));
 }
 </style>
 {% endblock %}
@@ -108,10 +116,11 @@
     </div>
   </div>
 
-  <div class="d-flex align-items-center gap-2">
+  <div class="sib-news-actions">
     {% if original and original.slug %}
     <a href="{{ original.get_absolute_url }}" target="_blank" class="sib-news-btn">
-      <i class="bi bi-box-arrow-up-right"></i> Посмотреть на сайте
+      <i class="bi {% if original.is_published %}bi-box-arrow-up-right{% else %}bi-eye{% endif %}"></i>
+      {% if original.is_published %}Посмотреть на сайте{% else %}Предпросмотр черновика{% endif %}
     </a>
     {% endif %}
     <a href="{% url 'news:news_list' %}" target="_blank" class="sib-news-btn">
@@ -122,7 +131,7 @@
 
 {% if original %}
 <div class="sib-news-notice">
-  <i class="bi bi-info-circle-fill text-primary me-1"></i>
+  <i class="bi bi-info-circle-fill" style="color: var(--admin-info, #0ea5e9); margin-right: 6px;"></i>
   <strong>Автоматическое оповещение:</strong> В соответствии с настройками сайта, любое сохранение изменений в данной новости автоматически создаст публикацию об обновлении в общей ленте.
 </div>
 {% endif %}

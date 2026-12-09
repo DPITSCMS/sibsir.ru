@@ -1,17 +1,20 @@
 from django.contrib import admin
+from django.utils import timezone
 from django.utils.html import format_html
 from main.admin_mixins import RichTextAdminMixin
-from .models import Article
+from .forms import ArticleAdminForm
+from .models import Article, get_default_article_date
 
 
 @admin.register(Article)
 class ArticleAdmin(RichTextAdminMixin, admin.ModelAdmin):
+    form = ArticleAdminForm
     rich_text_fields = ("content",)
-    list_display = ("order", "image_thumbnail", "title", "date_str", "related_products_count", "related_categories_count", "views_count", "is_published", "created_at")
+    list_display = ("order", "image_thumbnail", "title", "display_date_badge", "related_products_count", "related_categories_count", "views_count", "is_published", "created_at")
     list_display_links = ("title",)
     list_editable = ("order", "is_published", "views_count")
     list_filter = ("is_published", "created_at", "related_categories")
-    search_fields = ("title", "snippet", "content")
+    search_fields = ("title", "date_str", "snippet", "content")
     prepopulated_fields = {"slug": ("title",)}
     readonly_fields = ("created_at",)
     filter_horizontal = ("related_products", "related_categories")
@@ -33,7 +36,13 @@ class ArticleAdmin(RichTextAdminMixin, admin.ModelAdmin):
         }),
     )
 
-    actions = ["generate_seo_selected", "make_published", "make_unpublished"]
+    actions = ["set_today_date", "generate_seo_selected", "make_published", "make_unpublished"]
+
+    @admin.action(description="📅 Установить сегодняшнюю отображаемую дату")
+    def set_today_date(self, request, queryset):
+        today_str = get_default_article_date()
+        count = queryset.update(date_str=today_str)
+        self.message_user(request, f"Отображаемая дата обновлена на {today_str} для {count} статей.")
 
     @admin.action(description="⚡ Сгенерировать SEO-теги для выбранных статей")
     def generate_seo_selected(self, request, queryset):
@@ -53,6 +62,19 @@ class ArticleAdmin(RichTextAdminMixin, admin.ModelAdmin):
     def make_unpublished(self, request, queryset):
         count = queryset.update(is_published=False)
         self.message_user(request, f"Снято с публикации статей: {count}.")
+
+    @admin.display(description="Отображаемая дата", ordering="created_at")
+    def display_date_badge(self, obj):
+        today = timezone.localdate()
+        is_future = obj.published_date_obj > today
+        status_dot = "⏳" if is_future else "🟢"
+        return format_html(
+            '<div style="font-size: 0.85rem; font-weight: 600; white-space: nowrap;">'
+            '{} {}<br><small style="font-weight: 400; color: var(--admin-text-muted, #64748b);">{}</small></div>',
+            status_dot,
+            obj.display_date,
+            obj.formatted_date,
+        )
 
     def image_thumbnail(self, obj):
         url = obj.image_url

@@ -541,7 +541,7 @@ def search_api(request):
             "id": a.id,
             "title": a.title,
             "slug": a.slug,
-            "date_str": a.date_str,
+            "date_str": a.display_date,
             "snippet": snippet_clean,
             "image_url": a.image_url,
         })
@@ -944,7 +944,7 @@ def get_article_detail(request, slug):
     return JsonResponse({
         "success": True,
         "title": article.title,
-        "date_str": article.date_str,
+        "date_str": article.display_date,
         "views_count": article.views_count,
         "content": article.content,
         "image_url": article.image_url,

@@ -271,12 +271,13 @@ class NewsAdmin(admin.ModelAdmin):
                 'font-size: 0.85rem; font-weight: 600;">↗ На сайт</a>',
                 obj.get_absolute_url(),
             )
-        # Для черновика показываем ссылку на связанный объект, если есть
-        if obj.related_url:
+        # Для черновика показываем ссылку на предпросмотр для администратора
+        if obj.slug:
             return format_html(
-                '<span style="color: #94a3b8; font-size: 0.78rem;">Черновик &mdash; '
-                '<a href="{}" target="_blank" style="color: #94a3b8;">↗ объект</a></span>',
-                obj.related_url,
+                '<a href="{}" target="_blank" title="Предпросмотр черновика (только для администраторов)" '
+                'style="color: var(--admin-text-muted, #94a3b8); text-decoration: none; '
+                'font-size: 0.8rem; font-weight: 600;">👁 Черновик</a>',
+                obj.get_absolute_url(),
             )
         return mark_safe('<span style="color: #94a3b8; font-size: 0.78rem;">Черновик</span>')
 
