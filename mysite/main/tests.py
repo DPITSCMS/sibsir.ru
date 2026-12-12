@@ -705,5 +705,35 @@ class SeoIndexingFoundationTest(TestCase):
         self.assertIn('<meta name="geo.region" content="RU-OMS">', html)
         self.assertIn("https://sibsir.ru/search/?q={search_term_string}", html)
 
+    def test_sitemap_image_caption_and_title_length_limit(self):
+        import tempfile
+        import xml.etree.ElementTree as ET
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        tiny_gif = b"GIF89a\x01\x00\x01\x00\x00\xff\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+        long_text = "Очень длинное описание сыра " * 20
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                Product.objects.create(
+                    category=self.category,
+                    title="Сыр с длинным описанием " * 10,
+                    slug="long-caption-test",
+                    price_display="700 ₽/кг",
+                    price_numeric=700,
+                    meta_description=long_text,
+                    image=SimpleUploadedFile("cheese.gif", tiny_gif, content_type="image/gif"),
+                    is_active=True,
+                )
+                res = self.client.get("/sitemap.xml", HTTP_HOST="sibsir.ru")
+                self.assertEqual(res.status_code, 200)
+                root = ET.fromstring(res.content)
+                ns = {"img": "http://www.google.com/schemas/sitemap-image/1.1"}
+                for elem in root.findall(".//img:caption", ns):
+                    self.assertLessEqual(len(elem.text or ""), 200)
+                for elem in root.findall(".//img:title", ns):
+                    self.assertLessEqual(len(elem.text or ""), 200)
+
 
 

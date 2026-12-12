@@ -129,6 +129,15 @@ def sitemap_xml_view(request):
         }
     )
 
+    def _clean_xml_text(text, max_len=200):
+        clean = " ".join(strip_tags(str(text or "")).split())
+        if len(clean) <= max_len:
+            return clean
+        truncated = clean[: max_len - 3].rsplit(" ", 1)[0].rstrip(" ,.;:-")
+        if not truncated:
+            truncated = clean[: max_len - 3]
+        return f"{truncated}..."
+
     def add_url(loc, lastmod=None, changefreq="weekly", priority="0.8", images=None):
         url_elem = ET.SubElement(urlset, "url")
         loc_elem = ET.SubElement(url_elem, "loc")
@@ -154,12 +163,14 @@ def sitemap_xml_view(request):
                 img_loc = ET.SubElement(img_elem, "image:loc")
                 full_img_url = img["loc"] if img["loc"].startswith("http") else f"{base_url}{img['loc']}"
                 img_loc.text = full_img_url
-                if img.get("title"):
+                title_text = _clean_xml_text(img.get("title"), max_len=200)
+                if title_text:
                     img_title = ET.SubElement(img_elem, "image:title")
-                    img_title.text = str(img["title"])
-                if img.get("caption"):
+                    img_title.text = title_text
+                caption_text = _clean_xml_text(img.get("caption"), max_len=200)
+                if caption_text:
                     img_caption = ET.SubElement(img_elem, "image:caption")
-                    img_caption.text = str(img["caption"])
+                    img_caption.text = caption_text
 
     # 1. Основные статические разделы сайта
     static_pages = [
