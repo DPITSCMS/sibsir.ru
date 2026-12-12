@@ -735,5 +735,22 @@ class SeoIndexingFoundationTest(TestCase):
                 for elem in root.findall(".//img:title", ns):
                     self.assertLessEqual(len(elem.text or ""), 200)
 
+    def test_rss_feeds_structure_and_namespaces(self):
+        import xml.etree.ElementTree as ET
+
+        for url in ("/rss/", "/feed/", "/rss/news/", "/rss/articles/", "/news/rss/", "/articles/rss/"):
+            res = self.client.get(url, HTTP_HOST="127.0.0.1:8880")
+            self.assertEqual(res.status_code, 200, url)
+            self.assertIn("rss+xml", res["Content-Type"], url)
+            xml_text = res.content.decode("utf-8")
+            self.assertIn('<?xml-stylesheet href="/static/rss.xsl"', xml_text, url)
+            root = ET.fromstring(res.content)
+            self.assertEqual(root.tag, "rss", url)
+            channel = root.find("channel")
+            self.assertIsNotNone(channel, url)
+            languages = channel.findall("language")
+            self.assertEqual(len(languages), 1, url)
+            self.assertEqual(languages[0].text, "ru-RU", url)
+
 
 

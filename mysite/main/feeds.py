@@ -4,11 +4,11 @@
 Поддерживает стандарты RSS 2.0, Dublin Core, Yahoo Media RSS и Atom.
 """
 from django.contrib.syndication.views import Feed
-from django.utils.feedgenerator import Rss201rev2Feed
+from django.utils.feedgenerator import Rss201rev2Feed, Stylesheet
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import strip_tags
-import re
+import mimetypes
 
 from .models import SiteSettings
 from news.models import News
@@ -23,8 +23,8 @@ class ExtendedRssFeed(Rss201rev2Feed):
     - xmlns:atom (канонический тег <atom:link rel="self">)
     - логотип и метаданные сыроварни в заголовке фида
     """
-    def root_attributes(self):
-        attrs = super().root_attributes()
+    def rss_attributes(self):
+        attrs = super().rss_attributes()
         attrs['xmlns:content'] = 'http://purl.org/rss/1.0/modules/content/'
         attrs['xmlns:media'] = 'http://search.yahoo.com/mrss/'
         attrs['xmlns:atom'] = 'http://www.w3.org/2005/Atom'
@@ -32,7 +32,6 @@ class ExtendedRssFeed(Rss201rev2Feed):
 
     def add_root_elements(self, handler):
         super().add_root_elements(handler)
-        handler.addQuickElement('language', 'ru-RU')
         
         settings = SiteSettings.get_solo()
         base_url = (settings.site_base_url or 'https://sibsir.ru').rstrip('/')
@@ -63,7 +62,7 @@ class ExtendedRssFeed(Rss201rev2Feed):
             media_attrs = {
                 'url': item['media_url'],
                 'medium': 'image',
-                'type': 'image/jpeg',
+                'type': item.get('media_type') or 'image/jpeg',
             }
             if item.get('media_title'):
                 media_attrs['title'] = item['media_title']
@@ -71,9 +70,26 @@ class ExtendedRssFeed(Rss201rev2Feed):
             handler.addQuickElement('media:thumbnail', '', {'url': item['media_url']})
 
 
+def _guess_image_mime(url):
+    """Определяет MIME-тип изображения по расширению URL."""
+    if not url:
+        return 'image/jpeg'
+    clean_url = url.split('?', 1)[0].split('#', 1)[0].lower()
+    if clean_url.endswith('.webp'):
+        return 'image/webp'
+    if clean_url.endswith('.svg'):
+        return 'image/svg+xml'
+    guessed, _ = mimetypes.guess_type(clean_url)
+    if guessed and guessed.startswith('image/'):
+        return guessed
+    return 'image/jpeg'
+
+
 class BaseSibsirFeed(Feed):
     """Базовый класс для фидов с общей логикой ссылок, изображений и форматирования."""
     feed_type = ExtendedRssFeed
+    language = 'ru-RU'
+    stylesheets = [Stylesheet('/static/rss.xsl', mimetype='text/xsl', media='screen')]
 
     def get_base_url(self):
         settings = SiteSettings.get_solo()
@@ -125,8 +141,9 @@ class BaseSibsirFeed(Feed):
         return "0"
 
     def item_enclosure_mime_type(self, item):
-        if self._get_item_image_url(item):
-            return "image/jpeg"
+        img_url = self._get_item_image_url(item)
+        if img_url:
+            return _guess_image_mime(img_url)
         return None
 
     def item_extra_kwargs(self, item):
@@ -139,6 +156,7 @@ class BaseSibsirFeed(Feed):
         img_url = self._get_item_image_url(item)
         if img_url:
             extra['media_url'] = img_url
+            extra['media_type'] = _guess_image_mime(img_url)
             extra['media_title'] = getattr(item, 'title', '')
         return extra
 
