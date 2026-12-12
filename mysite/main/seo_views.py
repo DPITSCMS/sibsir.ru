@@ -11,6 +11,7 @@ from django.shortcuts import render, redirect
 from django.utils import timezone
 from django.urls import reverse
 from django.db.models import Prefetch
+from django.utils.html import strip_tags
 import re
 import xml.etree.ElementTree as ET
 from xml.dom import minidom
@@ -269,8 +270,98 @@ def sitemap_xml_view(request):
     pretty_xml = reparsed.toprettyxml(indent="  ", encoding="utf-8")
 
     response = HttpResponse(pretty_xml, content_type="application/xml; charset=utf-8")
-    # Добавляем заголовок Last-Modified для поисковых ботов
+    # Добавляем заголовок Last-Modified и Cache-Control для поисковых ботов
     response["Last-Modified"] = timezone.now().strftime("%a, %d %b %Y %H:%M:%S GMT")
+    response["Cache-Control"] = "public, max-age=3600"
+    return response
+
+
+def yandex_yml_view(request):
+    """
+    Генерирует товарный фид в формате YML (Yandex Market Language) для
+    Яндекс.Вебмастера (раздел «Товары и предложения»), Поиска по товарам Яндекса и Яндекс.Бизнеса.
+    """
+    settings = SiteSettings.get_solo()
+    base_url = (settings.site_base_url or f"{request.scheme}://{request.get_host()}").rstrip('/')
+    brand_short = settings.brand_short_name or "Сибсыр"
+    company_name = settings.brand_name or "ТМ «Сибсыр» ИП Нахшкарян А.Л."
+
+    now_local = timezone.localtime(timezone.now())
+    yml_catalog = ET.Element("yml_catalog", {"date": now_local.strftime("%Y-%m-%dT%H:%M:%S%z")})
+    shop = ET.SubElement(yml_catalog, "shop")
+
+    ET.SubElement(shop, "name").text = brand_short
+    ET.SubElement(shop, "company").text = company_name
+    ET.SubElement(shop, "url").text = base_url
+
+    currencies = ET.SubElement(shop, "currencies")
+    ET.SubElement(currencies, "currency", {"id": "RUR", "rate": "1"})
+
+    categories_elem = ET.SubElement(shop, "categories")
+    active_categories = list(Category.objects.filter(is_active=True).order_by("order", "id"))
+    active_cat_ids = set()
+    for cat in active_categories:
+        active_cat_ids.add(cat.id)
+        ET.SubElement(categories_elem, "category", {"id": str(cat.id)}).text = cat.name
+
+    # Фолбэк-категория, если у активного товара не задана категория
+    fallback_cat_id = active_categories[0].id if active_categories else 9999
+    if not active_categories:
+        ET.SubElement(categories_elem, "category", {"id": str(fallback_cat_id)}).text = "Молочная продукция"
+
+    offers_elem = ET.SubElement(shop, "offers")
+    products = Product.objects.filter(is_active=True).select_related("category").order_by("order", "id")
+
+    for prod in products:
+        price_val = prod.effective_price_numeric
+        if not price_val or price_val <= 0:
+            continue
+
+        offer = ET.SubElement(offers_elem, "offer", {"id": str(prod.id), "available": "true"})
+        ET.SubElement(offer, "url").text = f"{base_url}{prod.get_absolute_url()}"
+        ET.SubElement(offer, "price").text = str(int(price_val) if float(price_val).is_integer() else price_val)
+
+        old_price = getattr(prod, "old_price_numeric", None)
+        if getattr(prod, "has_discount", False) and old_price and old_price > price_val:
+            ET.SubElement(offer, "oldprice").text = str(int(old_price) if float(old_price).is_integer() else old_price)
+
+        ET.SubElement(offer, "currencyId").text = "RUR"
+        cat_id = prod.category_id if (prod.category_id and prod.category_id in active_cat_ids) else fallback_cat_id
+        ET.SubElement(offer, "categoryId").text = str(cat_id)
+
+        img_url = prod.image_url
+        if img_url:
+            full_img_url = img_url if img_url.startswith("http") else f"{base_url}{img_url}"
+            ET.SubElement(offer, "picture").text = full_img_url
+
+        ET.SubElement(offer, "name").text = prod.title
+        ET.SubElement(offer, "vendor").text = brand_short
+        ET.SubElement(offer, "vendorCode").text = f"SIBS-{prod.id}"
+
+        desc_text = strip_tags(prod.description or prod.get_meta_description() or "").strip()
+        if desc_text:
+            ET.SubElement(offer, "description").text = desc_text[:2500]
+
+        if getattr(prod, "unit_weight", None):
+            param_w = ET.SubElement(offer, "param", {"name": "Вес / Фасовка"})
+            param_w.text = str(prod.unit_weight)
+        if getattr(prod, "fat_content", None):
+            param_f = ET.SubElement(offer, "param", {"name": "Жирность"})
+            param_f.text = str(prod.fat_content)
+        if getattr(prod, "standard", None):
+            param_s = ET.SubElement(offer, "param", {"name": "Стандарт"})
+            param_s.text = str(prod.standard)
+
+        ET.SubElement(offer, "pickup").text = "true"
+        ET.SubElement(offer, "delivery").text = "true"
+
+    rough_string = ET.tostring(yml_catalog, encoding="utf-8")
+    reparsed = minidom.parseString(rough_string)
+    pretty_xml = reparsed.toprettyxml(indent="  ", encoding="utf-8")
+
+    response = HttpResponse(pretty_xml, content_type="application/xml; charset=utf-8")
+    response["Last-Modified"] = timezone.now().strftime("%a, %d %b %Y %H:%M:%S GMT")
+    response["Cache-Control"] = "public, max-age=3600"
     return response
 
 

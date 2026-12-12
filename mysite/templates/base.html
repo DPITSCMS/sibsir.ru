@@ -28,6 +28,12 @@
     <meta name="google-site-verification" content="{{ site_settings.google_verification_code }}">
     {% endif %}
 
+    <!-- Regional Geo-targeting (Yandex & Local SEO) -->
+    <meta name="geo.region" content="RU-OMS">
+    <meta name="geo.placename" content="Омск">
+    <meta name="geo.position" content="54.9893;73.3682">
+    <meta name="ICBM" content="54.9893, 73.3682">
+
     <!-- OpenGraph & Twitter Cards -->
     {% block meta_og %}
     <meta property="og:site_name" content="{{ brand_name|default:'ТМ «Сибсыр»' }}">
@@ -54,14 +60,21 @@
     {
       "@context": "https://schema.org",
       "@type": "LocalBusiness",
+      "@id": "{{ site_base_url }}/#organization",
       "name": "{{ brand_name|default:'ТМ «Сибсыр»' }}",
       "legalName": "{{ site_settings.inn_kpp|default:'ИП Нахшкарян А.Л.' }}",
-      "url": "{{ site_base_url }}",
+      "url": "{{ site_base_url }}/",
       "logo": "{% if site_settings.logo %}{{ site_base_url }}{{ site_settings.logo.url }}{% else %}{{ site_base_url }}{% static 'images/favicon.svg' %}{% endif %}",
       "image": "{{ site_og_image_url }}",
       "telephone": "{{ site_settings.phone|default:'8 (3812) 43-35-36' }}",
       "email": "{{ site_settings.email|default:'sibs@list.ru' }}",
       "priceRange": "₽₽",
+      "areaServed": "RU",
+      {% if social_links %}
+      "sameAs": [
+        {% for s in social_links %}"{{ s.url|escapejs }}"{% if not forloop.last %},{% endif %}{% endfor %}
+      ],
+      {% endif %}
       "address": {
         "@type": "PostalAddress",
         "streetAddress": "{{ site_settings.address|default:'г. Омск, ул. Зеленая, 16' }}",

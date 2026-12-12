@@ -11,8 +11,8 @@
 {% block og_description %}{{ page_description }}{% endblock %}
 {% block og_type %}article{% endblock %}
 {% block og_url %}{{ canonical_url }}{% endblock %}
-{% block og_image %}{% if article.image %}{{ request.scheme }}://{{ request.get_host }}{{ article.image.url }}{% else %}{{ site_og_image_url }}{% endif %}{% endblock %}
-{% block twitter_image %}{% if article.image %}{{ request.scheme }}://{{ request.get_host }}{{ article.image.url }}{% else %}{{ site_og_image_url }}{% endif %}{% endblock %}
+{% block og_image %}{% if article.image %}{{ site_base_url }}{{ article.image.url }}{% else %}{{ site_og_image_url }}{% endif %}{% endblock %}
+{% block twitter_image %}{% if article.image %}{{ site_base_url }}{{ article.image.url }}{% else %}{{ site_og_image_url }}{% endif %}{% endblock %}
 
 {% block schema_extra %}
 <script type="application/ld+json">
@@ -21,22 +21,29 @@
   "@type": "Article",
   "headline": "{{ article.title|escapejs }}",
   {% if article.image %}
-  "image": ["{{ request.scheme }}://{{ request.get_host }}{{ article.image.url }}"],
+  "image": ["{{ site_base_url }}{{ article.image.url }}"],
   {% else %}
   "image": ["{{ site_og_image_url }}"],
   {% endif %}
   "datePublished": "{{ article.date_iso }}",
+  "dateModified": "{{ article.date_iso }}",
+  "mainEntityOfPage": {
+    "@type": "WebPage",
+    "@id": "{{ canonical_url }}"
+  },
   "author": {
     "@type": "Organization",
+    "@id": "{{ site_base_url }}/#organization",
     "name": "{{ brand_name|default:'ТМ «Сибсыр»' }}",
     "url": "{{ site_base_url }}/"
   },
   "publisher": {
     "@type": "Organization",
+    "@id": "{{ site_base_url }}/#organization",
     "name": "{{ brand_name|default:'ТМ «Сибсыр»' }}",
     "logo": {
       "@type": "ImageObject",
-      "url": "{{ site_base_url }}/static/images/logo.png"
+      "url": "{% if site_settings.logo %}{{ site_base_url }}{{ site_settings.logo.url }}{% else %}{{ site_base_url }}{% static 'images/favicon.svg' %}{% endif %}"
     }
   },
   "description": "{{ page_description|escapejs }}"

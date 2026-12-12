@@ -800,80 +800,65 @@ class SiteSettings(models.Model):
     def get_robots_txt(self):
         """
         Возвращает актуальный robots.txt: либо пользовательский из админки,
-        либо автоматически сформированный по строгим правилам поисковой оптимизации.
+        либо автоматически сформированный по строгим правилам поисковой оптимизации
+        для Яндекса (Host с протоколом, Clean-param) и Google.
         """
         if not self.is_indexing_enabled:
             return "User-agent: *\nDisallow: /\n"
 
+        base_url = (self.site_base_url or "https://sibsir.ru").rstrip('/')
+
         if self.robots_txt_content and self.robots_txt_content.strip():
             content = self.robots_txt_content.strip()
-            # Добавим Host и Sitemap если отсутствуют
-            base_url = (self.site_base_url or "https://sibsir.ru").rstrip('/')
-            clean_host = base_url.replace("https://", "").replace("http://", "")
             if "Sitemap:" not in content:
                 content += f"\n\nSitemap: {base_url}/sitemap.xml"
             if "Host:" not in content:
-                content += f"\nHost: {clean_host}"
+                content += f"\nHost: {base_url}"
             return content + "\n"
 
-        base_url = (self.site_base_url or "https://sibsir.ru").rstrip('/')
-        clean_host = base_url.replace("https://", "").replace("http://", "")
+        common_rules = (
+            "Allow: /\n"
+            "Allow: /static/\n"
+            "Allow: /media/\n"
+            "Disallow: /admin/\n"
+            "Disallow: /admin-backups/\n"
+            "Disallow: /accounts/\n"
+            "Disallow: /shop/\n"
+            "Disallow: /api/\n"
+            "Disallow: /tinymce/\n"
+            "Disallow: /admin-tinymce-upload/\n"
+            "Disallow: /captcha/\n"
+            "Disallow: /order/\n"
+            "Disallow: /callback/\n"
+            "Disallow: /reviews/create/\n"
+            "Disallow: /news/add/\n"
+            "Disallow: /news/*/edit/\n"
+            "Disallow: /errors/\n"
+            "Disallow: /search/\n"
+            "Allow: /catalog/\n"
+            "Allow: /categories/\n"
+            "Allow: /about/\n"
+            "Allow: /delivery/\n"
+            "Allow: /reviews/\n"
+            "Allow: /contacts/\n"
+            "Allow: /faq/\n"
+            "Allow: /articles/\n"
+            "Allow: /news/\n"
+            "Allow: /sitemap/\n"
+            "Allow: /rss/\n"
+            "Allow: /feed/\n"
+        )
 
         return (
             "User-agent: *\n"
-            "Allow: /\n"
-            "Allow: /static/\n"
-            "Allow: /media/\n"
-            "Disallow: /admin/\n"
-            "Disallow: /accounts/\n"
-            "Disallow: /api/\n"
-            "Disallow: /tinymce/\n"
-            "Disallow: /admin-tinymce-upload/\n"
-            "Disallow: /captcha/\n"
-            "Disallow: /order/create/\n"
-            "Disallow: /callback/create/\n"
-            "Disallow: /reviews/create/\n"
-            "Disallow: /search/?*\n"
-            "Allow: /catalog/\n"
-            "Allow: /categories/\n"
-            "Allow: /about/\n"
-            "Allow: /delivery/\n"
-            "Allow: /reviews/\n"
-            "Allow: /contacts/\n"
-            "Allow: /articles/\n"
-            "Allow: /news/\n"
-            "Allow: /sitemap/\n"
-            "Allow: /rss/\n"
-            "Allow: /feed/\n"
+            f"{common_rules}"
             "\n"
             "User-agent: Yandex\n"
-            "Allow: /\n"
-            "Allow: /static/\n"
-            "Allow: /media/\n"
-            "Disallow: /admin/\n"
-            "Disallow: /accounts/\n"
-            "Disallow: /api/\n"
-            "Disallow: /tinymce/\n"
-            "Disallow: /admin-tinymce-upload/\n"
-            "Disallow: /captcha/\n"
-            "Disallow: /order/create/\n"
-            "Disallow: /callback/create/\n"
-            "Disallow: /reviews/create/\n"
-            "Disallow: /search/?*\n"
-            "Allow: /catalog/\n"
-            "Allow: /categories/\n"
-            "Allow: /about/\n"
-            "Allow: /delivery/\n"
-            "Allow: /reviews/\n"
-            "Allow: /contacts/\n"
-            "Allow: /articles/\n"
-            "Allow: /news/\n"
-            "Allow: /sitemap/\n"
-            "Allow: /rss/\n"
-            "Allow: /feed/\n"
-            "Clean-param: utm_source&utm_medium&utm_campaign&utm_term&utm_content&yclid&gclid&fbclid&_openstat /\n"
+            f"{common_rules}"
+            "Clean-param: utm_source&utm_medium&utm_campaign&utm_term&utm_content&utm_id&yclid&ymclid&ysclid&gclid&fbclid&_openstat&etext&from&ref /\n"
+            "Clean-param: sort&view /catalog/\n"
             "\n"
-            f"Host: {clean_host}\n"
+            f"Host: {base_url}\n"
             f"Sitemap: {base_url}/sitemap.xml\n"
         )
 

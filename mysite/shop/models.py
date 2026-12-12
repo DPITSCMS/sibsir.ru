@@ -157,6 +157,13 @@ class Category(models.Model):
 
     def get_canonical_url(self, request=None):
         url = self.get_absolute_url()
+        try:
+            from main.models import SiteSettings
+            base_url = (SiteSettings.get_solo().site_base_url or "").rstrip("/")
+            if base_url:
+                return f"{base_url}{url}"
+        except Exception:
+            pass
         if request:
             return request.build_absolute_uri(url)
         return url
@@ -599,9 +606,17 @@ class Product(models.Model):
     def get_canonical_url(self, request=None):
         if self.canonical_url:
             return self.canonical_url
+        url = self.get_absolute_url()
+        try:
+            from main.models import SiteSettings
+            base_url = (SiteSettings.get_solo().site_base_url or "").rstrip("/")
+            if base_url:
+                return f"{base_url}{url}"
+        except Exception:
+            pass
         if request:
-            return request.build_absolute_uri(self.get_absolute_url())
-        return self.get_absolute_url()
+            return request.build_absolute_uri(url)
+        return url
 
     @property
     def approved_reviews(self):

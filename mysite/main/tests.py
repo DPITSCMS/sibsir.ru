@@ -585,4 +585,125 @@ class QuickOrderCatalogTest(TestCase):
         self.assertFalse(res_empty_items.json()["success"])
 
 
+class SeoIndexingFoundationTest(TestCase):
+    """Тесты базовой SEO-инфраструктуры для Яндекса и Google."""
+
+    def setUp(self):
+        self.client = Client()
+        self.settings_obj = SiteSettings.get_solo()
+        self.settings_obj.site_base_url = "https://sibsir.ru"
+        self.settings_obj.is_indexing_enabled = True
+        self.settings_obj.robots_txt_content = ""
+        self.settings_obj.save()
+
+        self.category = Category.objects.create(
+            name="Рассольные сыры",
+            slug="rassolnye-syry",
+            is_active=True,
+        )
+        self.product = Product.objects.create(
+            category=self.category,
+            title="Сыр Сулугуни",
+            slug="suluguni-test",
+            price_display="650 ₽/кг",
+            price_numeric=650,
+            is_active=True,
+        )
+        self.zero_product = Product.objects.create(
+            category=self.category,
+            title="Товар без цены",
+            slug="zero-price-test",
+            price_display="По запросу",
+            price_numeric=0,
+            is_active=True,
+        )
+        self.article = Article.objects.create(
+            title="Как выбрать натуральный сулугуни",
+            slug="kak-vybrat-suluguni",
+            snippet="Советы сыроделов",
+            content="<p>Подробный разбор состава настоящего сыра.</p>",
+            is_published=True,
+        )
+
+    def test_robots_txt_yandex_and_google_directives(self):
+        res = self.client.get("/robots.txt", HTTP_HOST="sibsir.ru")
+        self.assertEqual(res.status_code, 200)
+        body = res.content.decode("utf-8")
+        self.assertIn("User-agent: *", body)
+        self.assertIn("User-agent: Yandex", body)
+        self.assertIn("Host: https://sibsir.ru", body)
+        self.assertIn("Sitemap: https://sibsir.ru/sitemap.xml", body)
+        self.assertIn("Clean-param:", body)
+        self.assertIn("ysclid", body)
+        self.assertIn("Disallow: /shop/", body)
+        self.assertIn("Disallow: /search/", body)
+        self.assertIn("Disallow: /admin-backups/", body)
+
+    def test_x_robots_tag_headers(self):
+        res_home = self.client.get("/", HTTP_HOST="sibsir.ru")
+        self.assertEqual(res_home.status_code, 200)
+        self.assertNotIn("X-Robots-Tag", res_home)
+
+        res_search = self.client.get("/search/?q=сыр", HTTP_HOST="sibsir.ru")
+        self.assertEqual(res_search.status_code, 200)
+        self.assertEqual(res_search["X-Robots-Tag"], "noindex, follow")
+        self.assertIn(b'content="noindex, follow"', res_search.content)
+
+        res_login = self.client.get("/accounts/login/", HTTP_HOST="sibsir.ru")
+        self.assertEqual(res_login.status_code, 200)
+        self.assertEqual(res_login["X-Robots-Tag"], "noindex, nofollow")
+        self.assertIn(b'content="noindex, nofollow"', res_login.content)
+
+        res_404 = self.client.get("/definitely-missing-seo-url/", HTTP_HOST="sibsir.ru")
+        self.assertEqual(res_404.status_code, 404)
+        self.assertEqual(res_404["X-Robots-Tag"], "noindex, nofollow")
+
+    def test_canonical_urls_use_site_base_url(self):
+        res_cat = self.client.get("/catalog/?cat=rassolnye-syry", HTTP_HOST="www.sibsir.ru")
+        self.assertEqual(res_cat.status_code, 200)
+        self.assertIn(
+            '<link rel="canonical" href="https://sibsir.ru/catalog/?cat=rassolnye-syry">',
+            res_cat.content.decode("utf-8"),
+        )
+
+        res_prod = self.client.get(self.product.get_absolute_url(), HTTP_HOST="www.sibsir.ru")
+        self.assertEqual(res_prod.status_code, 200)
+        prod_html = res_prod.content.decode("utf-8")
+        self.assertIn(
+            f'<link rel="canonical" href="https://sibsir.ru{self.product.get_absolute_url()}">',
+            prod_html,
+        )
+        self.assertNotIn("aggregateRating", prod_html)
+
+        res_art = self.client.get(self.article.get_absolute_url(), HTTP_HOST="www.sibsir.ru")
+        self.assertEqual(res_art.status_code, 200)
+        art_html = res_art.content.decode("utf-8")
+        self.assertIn(
+            f'<link rel="canonical" href="https://sibsir.ru{self.article.get_absolute_url()}">',
+            art_html,
+        )
+        self.assertNotIn("/static/images/logo.png", art_html)
+
+    def test_yandex_yml_feed(self):
+        import xml.etree.ElementTree as ET
+
+        res = self.client.get("/yml.xml", HTTP_HOST="sibsir.ru")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("xml", res["Content-Type"])
+        root = ET.fromstring(res.content)
+        self.assertEqual(root.tag, "yml_catalog")
+
+        offers = root.findall("./shop/offers/offer")
+        offer_ids = {o.attrib["id"] for o in offers}
+        self.assertIn(str(self.product.id), offer_ids)
+        self.assertNotIn(str(self.zero_product.id), offer_ids)
+
+    def test_geo_meta_and_search_action(self):
+        res = self.client.get("/", HTTP_HOST="sibsir.ru")
+        self.assertEqual(res.status_code, 200)
+        html = res.content.decode("utf-8")
+        self.assertIn('<meta name="geo.region" content="RU-OMS">', html)
+        self.assertIn("https://sibsir.ru/search/?q={search_term_string}", html)
+
+
 

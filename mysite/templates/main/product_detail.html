@@ -13,7 +13,7 @@
 <meta property="og:type" content="product">
 <meta property="og:title" content="{{ page_title|default:product.get_meta_title }}">
 <meta property="og:description" content="{{ page_description|default:product.get_meta_description }}">
-<meta property="og:image" content="{{ request.scheme }}://{{ request.get_host }}{{ product.image_url }}">
+<meta property="og:image" content="{% if product.image_url %}{% if 'http' in product.image_url %}{{ product.image_url }}{% else %}{{ site_base_url }}{{ product.image_url }}{% endif %}{% else %}{{ site_og_image_url }}{% endif %}">
 <meta property="og:url" content="{{ canonical_url }}">
 <meta property="product:price:amount" content="{{ product.effective_price_numeric }}">
 <meta property="product:price:currency" content="RUB">
@@ -22,7 +22,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{ page_title|default:product.get_meta_title }}">
 <meta name="twitter:description" content="{{ page_description|default:product.get_meta_description }}">
-<meta name="twitter:image" content="{{ request.scheme }}://{{ request.get_host }}{{ product.image_url }}">
+<meta name="twitter:image" content="{% if product.image_url %}{% if 'http' in product.image_url %}{{ product.image_url }}{% else %}{{ site_base_url }}{{ product.image_url }}{% endif %}{% else %}{{ site_og_image_url }}{% endif %}">
 {% endblock %}
 
 {% block schema_extra %}
@@ -33,16 +33,18 @@
   "@type": "Product",
   "name": "{{ product.title|escapejs }}",
   "image": [
-    "{{ request.scheme }}://{{ request.get_host }}{{ product.image_url }}"
+    "{% if product.image_url %}{% if 'http' in product.image_url %}{{ product.image_url }}{% else %}{{ site_base_url }}{{ product.image_url }}{% endif %}{% else %}{{ site_og_image_url }}{% endif %}"
   ],
   "description": "{{ page_description|default:product.get_meta_description|escapejs }}",
   "sku": "SIBS-{{ product.id }}",
+  {% if product.category %}"category": "{{ product.category.name|escapejs }}",{% endif %}
   "brand": {
     "@type": "Brand",
     "name": "Сибсыр"
   },
   "manufacturer": {
     "@type": "Organization",
+    "@id": "{{ site_base_url }}/#organization",
     "name": "{{ brand_name|default:'ТМ «Сибсыр» ИП Нахшкарян А.Л.'|escapejs }}"
   },
   "offers": {
@@ -50,17 +52,19 @@
     "url": "{{ canonical_url }}",
     "priceCurrency": "RUB",
     "price": "{{ product.effective_price_numeric }}",
+    "priceValidUntil": "{% now 'Y'|add:1 %}-12-31",
     "availability": "{% if product.is_active %}https://schema.org/InStock{% else %}https://schema.org/OutOfStock{% endif %}",
     "itemCondition": "https://schema.org/NewCondition",
     "seller": {
       "@type": "Organization",
+      "@id": "{{ site_base_url }}/#organization",
       "name": "Сибсыр"
     }
-  }{% if product.rating %},
+  }{% if product_reviews_count and average_rating %},
   "aggregateRating": {
     "@type": "AggregateRating",
-    "ratingValue": "{{ average_rating|default:product.rating|default:'4.9' }}",
-    "reviewCount": "{{ product_reviews_count|default:total_reviews_display|default:14 }}"
+    "ratingValue": "{{ average_rating }}",
+    "reviewCount": "{{ product_reviews_count }}"
   }{% endif %}{% if product_reviews %},
   "review": [
     {% for r in product_reviews %}

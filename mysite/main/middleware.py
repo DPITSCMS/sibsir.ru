@@ -79,3 +79,49 @@ class UrlRedirectMiddleware:
             return HttpResponsePermanentRedirect(target)
 
         return self.get_response(request)
+
+
+NOINDEX_NOFOLLOW_PREFIXES = (
+    "/admin/",
+    "/admin-backups/",
+    "/admin-tinymce-upload/",
+    "/tinymce/",
+    "/accounts/",
+    "/shop/",
+    "/api/",
+    "/captcha/",
+    "/errors/",
+    "/order/",
+    "/callback/",
+    "/reviews/create/",
+    "/news/add/",
+)
+
+
+class SeoHeadersMiddleware:
+    """
+    Добавляет HTTP-заголовки для поисковых роботов (Googlebot, YandexBot):
+    - X-Robots-Tag: noindex, nofollow для служебных, приватных разделов и ответов с ошибками (4xx/5xx).
+    - X-Robots-Tag: noindex, follow для страницы внутреннего поиска (/search/).
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+
+        if "X-Robots-Tag" in response:
+            return response
+
+        path = request.path
+        if response.status_code >= 400:
+            response["X-Robots-Tag"] = "noindex, nofollow"
+        elif path.startswith("/search/"):
+            response["X-Robots-Tag"] = "noindex, follow"
+        elif any(path.startswith(prefix) for prefix in NOINDEX_NOFOLLOW_PREFIXES) or (
+            path.startswith("/news/") and path.endswith("/edit/")
+        ):
+            response["X-Robots-Tag"] = "noindex, nofollow"
+
+        return response

@@ -4,6 +4,8 @@ Django сигналы для автоматической поисковой и�
 отправляет измененные URL в поисковую систему Яндекс и Bing.
 """
 import logging
+import sys
+from django.conf import settings as django_settings
 from django.db.models.signals import post_save, post_delete
 from django.dispatch import receiver
 
@@ -11,6 +13,8 @@ logger = logging.getLogger("seo.signals")
 
 
 def _is_auto_submit_enabled() -> bool:
+    if getattr(django_settings, "DISABLE_INDEXNOW", False) or "test" in sys.argv:
+        return False
     try:
         from main.models import SiteSettings
         s = SiteSettings.get_solo()

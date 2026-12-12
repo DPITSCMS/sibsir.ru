@@ -176,10 +176,14 @@ def catalog_view(request):
         category_articles = list(current_category.get_related_articles()[:6])
         category_news = list(current_category.get_related_news()[:6])
 
+    base_url = (settings.site_base_url or f"{request.scheme}://{request.get_host()}").rstrip("/")
+    canonical_url = f"{base_url}{current_category.get_absolute_url()}" if current_category else f"{base_url}/catalog/"
+
     context = {
         "page_title": page_title,
         "page_description": page_description,
         "page_keywords": page_keywords,
+        "canonical_url": canonical_url,
         "current_category": current_category,
         "site_settings": settings,
         "brand_name": settings.brand_name,
@@ -407,7 +411,8 @@ def article_detail_view(request, slug):
     words = article.content.split() if article.content else []
     read_time = max(1, round(len(words) / 100))
 
-    canonical_url = request.build_absolute_uri(article.get_absolute_url())
+    base_url = (settings.site_base_url or f"{request.scheme}://{request.get_host()}").rstrip("/")
+    canonical_url = f"{base_url}{article.get_absolute_url()}"
     attached_products = list(article.related_products.filter(is_active=True).select_related("category"))
     attached_categories = list(article.related_categories.filter(is_active=True))
 

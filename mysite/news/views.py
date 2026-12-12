@@ -222,7 +222,8 @@ def news_detail_view(request, slug):
         .order_by("-published_at")[:4]
     )
 
-    canonical_url = request.build_absolute_uri(news.get_absolute_url())
+    base_url = (settings.site_base_url or f"{request.scheme}://{request.get_host()}").rstrip("/")
+    canonical_url = f"{base_url}{news.get_absolute_url()}"
     attached_products = list(news.related_products.filter(is_active=True).select_related("category"))
     attached_categories = list(news.related_categories.filter(is_active=True))
 

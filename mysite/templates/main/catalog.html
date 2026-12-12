@@ -10,7 +10,7 @@
 {% block og_title %}{{ page_title }}{% endblock %}
 {% block og_description %}{{ page_description }}{% endblock %}
 {% block og_url %}{{ canonical_url }}{% endblock %}
-{% block og_image %}{% if site_settings.catalog_banner_image_url %}{{ request.scheme }}://{{ request.get_host }}{{ site_settings.catalog_banner_image_url }}{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% block og_image %}{% if current_category and current_category.image %}{{ site_base_url }}{{ current_category.image.url }}{% elif site_settings.catalog_banner_image_url %}{{ site_base_url }}{{ site_settings.catalog_banner_image_url }}{% else %}{{ site_og_image_url }}{% endif %}{% endblock %}
 
 {% block schema_extra %}
 <script type="application/ld+json">
